@@ -1,7 +1,9 @@
 // OpenAI Codex CLI adapter.
 // Long tasks run interactively in tmux (codex_start_task / status / peek / send / stop).
 // Quick questions use `codex exec` in a read-only sandbox (codex_ask).
-import { terminalAgentActions, projectDir } from "./_lib.mjs";
+import { terminalAgentActions, projectDir } from "./_lib.js";
+
+import type { Adapter } from "./_types.js";
 
 export default {
   name: "codex",
@@ -25,11 +27,11 @@ export default {
         prompt: { type: "string" },
       },
       required: ["project", "prompt"],
-      args: ({ prompt }) => ["exec", "--sandbox", "read-only", "--skip-git-repo-check", prompt],
-      cwd: ({ project }) => projectDir(project),
+      args: ({ prompt }: { prompt: string }) => ["exec", "--sandbox", "read-only", "--skip-git-repo-check", prompt],
+      cwd: ({ project }: { project: string }) => projectDir(project),
       timeoutMs: 170000,
       // codex exec streams progress on stderr and prints the final message on stdout.
       format: (out) => out.trim().split("\n").slice(-40).join("\n"),
     },
   },
-};
+} satisfies Adapter;

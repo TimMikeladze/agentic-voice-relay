@@ -1,7 +1,9 @@
 // Claude Code adapter.
 // Long tasks run interactively in tmux (claude_start_task / status / peek / send / stop).
 // Quick questions use headless print mode (claude_ask).
-import { terminalAgentActions, projectDir } from "./_lib.mjs";
+import { terminalAgentActions, projectDir } from "./_lib.js";
+
+import type { Adapter } from "./_types.js";
 
 export default {
   name: "claude",
@@ -25,13 +27,13 @@ export default {
         prompt: { type: "string" },
       },
       required: ["project", "prompt"],
-      args: ({ prompt }) => ["-p", prompt, "--output-format", "json", "--permission-mode", "plan"],
-      cwd: ({ project }) => projectDir(project),
+      args: ({ prompt }: { prompt: string }) => ["-p", prompt, "--output-format", "json", "--permission-mode", "plan"],
+      cwd: ({ project }: { project: string }) => projectDir(project),
       timeoutMs: 170000,
       format: (out) => {
-        const j = JSON.parse(out);
+        const j = JSON.parse(out) as { result?: string; text?: string };
         return j.result ?? j.text ?? out;
       },
     },
   },
-};
+} satisfies Adapter;

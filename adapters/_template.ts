@@ -1,4 +1,4 @@
-// Copy to adapters/<app>.mjs (no leading underscore) to add another agent app.
+// Copy to adapters/<app>.ts (no leading underscore) to add another agent app.
 // Every action becomes an MCP tool named <name>_<action>.
 //
 // Fields per action:
@@ -12,6 +12,8 @@
 //   needsApproval true for push/merge/deploy/delete: the tool refuses unless confirmed:true
 //   timeoutMs     default 60000
 
+import type { Adapter } from "./_types.js";
+
 export default {
   name: "myapp",
   label: "My App",
@@ -22,20 +24,20 @@ export default {
       readOnly: true,
       description: "One line per running agent.",
       args: () => ["status", "--json"],
-      format: (out) => JSON.parse(out).map((a) => `${a.project} — ${a.state}`).join("\n"),
+      format: (out) => (JSON.parse(out) as { project: string; state: string }[]).map((a) => `${a.project} — ${a.state}`).join("\n"),
     },
     start_task: {
       description: "Start a task in a project.",
       params: { project: { type: "string" }, prompt: { type: "string" } },
       required: ["project", "prompt"],
-      args: ({ project, prompt }) => ["run", "--project", project, "--prompt", prompt],
+      args: ({ project, prompt }: { project: string; prompt: string }) => ["run", "--project", project, "--prompt", prompt],
     },
     merge: {
       needsApproval: true,
       description: "Merge the task's branch.",
       params: { task: { type: "string" } },
       required: ["task"],
-      args: ({ task }) => ["merge", task],
+      args: ({ task }: { task: string }) => ["merge", task],
     },
   },
-};
+} satisfies Adapter;

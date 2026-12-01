@@ -1,0 +1,16 @@
+# Save only the settings you want to change in ~/.config/agent-bridge/config.yaml.
+# With no configured agent, the bridge uses the default reported by Orca.
+# defaultAgent: claude
+# projectsRoot: ~/workspace
+# stateFile: ~/.local/state/agent-bridge/tasks.yaml
+# maxOutput: 20000
+# adaptersDir: ./adapters
+# binaries:
+#   orca: /usr/local/bin/orca
+
+# Example of one person's setup. Replace the project selector and paths for yours.
+projects:
+  monorepo:
+    defaultAgent: claude
+    launchCommand: aic
+    worktreeRoot: ~/workspace/AmplifiedIndustries/monorepo-wt-<name>

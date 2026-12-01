@@ -1,0 +1,65 @@
+import { expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parse } from "yaml";
+import { executableFixture, root, server } from "./bridge-client.js";
+
+test("migrates bridge settings to YAML and preserves the rest of Claude's registration", () => {
+  const home = mkdtempSync(join(tmpdir(), "ab-install-"));
+  try {
+    const directory = join(home, "Library", "Application Support", "Claude");
+    mkdirSync(directory, { recursive: true });
+    const config = join(directory, "claude_desktop_config.json");
+    const otherServer = { command: "/usr/bin/true", args: [] };
+    const previous = JSON.stringify({ mcpServers: {
+      other: otherServer,
+      "agent-bridge": { command: "/old/node", args: ["/old/server.mjs"], env: {
+        AGENT_BRIDGE_DEFAULT_AGENT: "claude", AGENT_BRIDGE_PROJECTS_ROOT: "/projects",
+        CLAUDE_BIN: "/old/claude", CUSTOM_SETTING: "keep",
+      } },
+    } });
+    writeFileSync(config, previous);
+    const orca = executableFixture("fake-orca", home);
+    const env = {
+      ...process.env, HOME: home, XDG_CONFIG_HOME: undefined, ORCA_BIN: orca,
+      AGENT_BRIDGE_CONFIG: undefined, AGENT_BRIDGE_DEFAULT_AGENT: undefined,
+      AGENT_BRIDGE_PROJECTS_ROOT: undefined, CLAUDE_BIN: undefined,
+    };
+    const install = (environment: NodeJS.ProcessEnv) => execFileSync("node", [join(root, "dist", "install.js")], {
+      encoding: "utf8", env: environment, timeout: 4_000,
+    });
+    const output = install(env);
+    const registered = JSON.parse(readFileSync(config, "utf8")).mcpServers;
+    expect(registered.other).toEqual(otherServer);
+    const bridge = registered["agent-bridge"];
+    expect(realpathSync(bridge.command)).toBe(realpathSync(execFileSync("node", ["-p", "process.execPath"], {
+      encoding: "utf8",
+    }).trim()));
+    expect(bridge.args).toEqual([server]);
+    const yamlPath = join(home, ".config", "agent-bridge", "config.yaml");
+    expect(bridge.env).toEqual({ AGENT_BRIDGE_CONFIG: yamlPath, CUSTOM_SETTING: "keep" });
+    expect(parse(readFileSync(yamlPath, "utf8"))).toEqual({
+      defaultAgent: "claude", projectsRoot: "/projects", binaries: { claude: "/old/claude", orca },
+    });
+    expect(output).toContain("Chattable");
+
+    const backup = readdirSync(directory).find((file) => file.startsWith("claude_desktop_config.json.bak."));
+    expect(backup).toBeDefined();
+    expect(readFileSync(join(directory, backup!), "utf8")).toBe(previous);
+
+    writeFileSync(yamlPath, "# My config\ndefaultAgent: opencode\nprojectsRoot: /projects\n");
+    install(env);
+    expect(parse(readFileSync(yamlPath, "utf8")).defaultAgent).toBe("opencode");
+
+    install({ ...env, AGENT_BRIDGE_DEFAULT_AGENT: "codex" });
+    const updated = readFileSync(yamlPath, "utf8");
+    expect(updated).toContain("# My config");
+    expect(parse(updated)).toEqual({
+      defaultAgent: "codex", projectsRoot: "/projects", binaries: { orca },
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

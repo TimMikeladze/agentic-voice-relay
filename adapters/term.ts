@@ -1,7 +1,10 @@
 // Generic terminal adapter: run ANY command-line agent in a background tmux session.
 // Use this for agents that have no adapter of their own yet (aider, opencode, gemini, cursor-agent, ...).
 // It also shows every session the bridge started, whatever adapter started it.
-import { statusLines, capture, findSession, sendText, startInTmux, projectDir } from "./_lib.mjs";
+import { trackTask } from "../task-recording.js";
+import { statusLines, capture, findSession, sendText, startInTmux, projectDir } from "./_lib.js";
+
+import type { Adapter } from "./_types.js";
 
 export default {
   name: "term",
@@ -24,9 +27,18 @@ export default {
         name: { type: "string", description: "Session name. Default: project name." },
       },
       required: ["project", "command"],
-      run: async (ctx, a) => {
+      async run(ctx, a: { project: string; command: string[]; name?: string }) {
         const [prog, ...rest] = a.command;
-        return startInTmux(ctx.exec, { tool: "term", name: a.name || a.project, dir: projectDir(a.project), command: [await ctx.which(prog), ...rest] });
+        if (!prog?.trim()) throw new Error("command must include a program.");
+        const name = a.name || a.project;
+        const worktreePath = projectDir(a.project);
+        const started = await startInTmux(ctx.exec, {
+          tool: "term", name, dir: worktreePath, command: [await ctx.which(prog), ...rest],
+        });
+        return trackTask({
+          app: "term", project: a.project, worktreePath, name, agent: prog, prompt: rest.join(" "),
+          session: { transport: "tmux", session: started.session, created: started.created },
+        }, started.text);
       },
     },
     peek: {
@@ -34,13 +46,13 @@ export default {
       description: "Show the last lines of any bridge session's screen.",
       params: { session: { type: "string" }, lines: { type: "integer" } },
       required: ["session"],
-      run: async (ctx, a) => capture(ctx.exec, await findSession(ctx.exec, undefined, a.session), a.lines || 30),
+      run: async (ctx, a: { session: string; lines?: number }) => capture(ctx.exec, await findSession(ctx.exec, undefined, a.session), a.lines || 30),
     },
     send: {
       description: "Type a message into any bridge session and press Enter.",
       params: { session: { type: "string" }, text: { type: "string" } },
       required: ["session", "text"],
-      run: async (ctx, a) => sendText(ctx.exec, await findSession(ctx.exec, undefined, a.session), a.text),
+      run: async (ctx, a: { session: string; text: string }) => sendText(ctx.exec, await findSession(ctx.exec, undefined, a.session), a.text),
     },
   },
-};
+} satisfies Adapter;
