@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "defaultAgent": {
+      "description": "Global Orca agent ID. Defaults to Orca's installed default.",
+      "type": "string",
+      "minLength": 1
+    },
+    "projectsRoot": {
+      "description": "Base for relative tmux project names. Defaults to ~/workspace.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "adaptersDir": {
+      "description": "Directory of compiled adapters.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "maxOutput": {
+      "description": "Maximum characters of adapter tool output. Defaults to 20000.",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "binaries": {
+      "description": "Executable name to path.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "stateFile": {
+      "description": "Task registry file.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "projects": {
+      "description": "Settings per Orca repo name, ID, or path.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "defaultAgent": {
+            "description": "Orca agent ID for this project.",
+            "type": "string",
+            "minLength": 1
+          },
+          "launchCommand": {
+            "description": "Launcher run in the worktree with the prompt as one argument.",
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "worktreeRoot": {
+            "description": "Parent directory for new worktrees. <name> or {name} places the task slug.",
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "instructions": {
+      "description": "Text added to the instructions Claude Desktop receives.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "instructionsMode": {
+      "description": "replace drops the built-in instructions. Defaults to append.",
+      "type": "string",
+      "enum": [
+        "append",
+        "replace"
+      ]
+    },
+    "commands": {
+      "description": "Voice commands. Each key becomes a tool name.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "What the command does. Shown to Claude as the tool description."
+          },
+          "triggers": {
+            "description": "Phrases that should call this command.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          },
+          "params": {
+            "description": "String params filled into {name} placeholders. Required unless optional: true.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][\\w-]*$"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "description": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "optional": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "description"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "prompt": {
+            "description": "Text returned to Claude to follow. Appended to the tool output when tool is set.",
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "tool": {
+            "description": "Existing bridge or adapter tool to run.",
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "args": {
+            "description": "Arguments for tool. confirmed can't be preset.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "title": "Agent Bridge config"
+}

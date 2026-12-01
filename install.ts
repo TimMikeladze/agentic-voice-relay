@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { constants, accessSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { isMap } from "yaml";
 import * as z from "zod";
 import {
@@ -97,6 +97,13 @@ function migrateBridgeConfig(path: string, existingEnv: NodeJS.ProcessEnv): Brid
   };
 
   let changed = !exists;
+  const schema = fileURLToPath(new URL("../config.schema.json", import.meta.url));
+  const modeline = ` yaml-language-server: $schema=${pathToFileURL(schema).href}`;
+  const comment = document.commentBefore ?? "";
+  if (!document.toString().includes("yaml-language-server:")) {
+    document.commentBefore = comment ? `${modeline}\n${comment}` : modeline;
+    changed = true;
+  }
   for (const key of ["defaultAgent", "projectsRoot", "adaptersDir", "maxOutput"] as const) {
     if (next[key] !== config[key]) {
       document.set(key, next[key]);

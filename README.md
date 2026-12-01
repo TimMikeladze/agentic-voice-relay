@@ -25,14 +25,66 @@ The installer builds TypeScript, backs up Claude Desktop's registration, migrate
 
 Edit `~/.config/agent-bridge/config.yaml`, or `$XDG_CONFIG_HOME/agent-bridge/config.yaml` if set. To register a file in another location, run `AGENT_BRIDGE_CONFIG=/path/to/config.yaml bun run install:desktop`.
 
-All settings are optional. Paths can start with `~/` or be relative to the YAML file. See [config.example.yaml](config.example.yaml) for a sample with a project-specific launcher and worktree path.
+All settings are optional. The installer adds a `# yaml-language-server: $schema=...` line pointing at [config.schema.json](config.schema.json), which gives autocomplete and type errors in editors that use the YAML language server (VS Code with the Red Hat YAML extension, Zed). `bun run build` regenerates the schema from the zod schema in `config.ts`. The schema can't express cross-field rules, such as undeclared placeholders or unknown command tools; the server reports those at startup.
+
+Paths can start with `~/` or be relative to the YAML file. See [config.example.yaml](config.example.yaml) for a sample with a project-specific launcher and worktree path.
 
 - `defaultAgent` selects the global Orca agent. Without it, Orca supplies the installed default.
 - `projects` maps an Orca repo name, ID, or path to `defaultAgent`, `launchCommand`, and `worktreeRoot`. A root is a parent directory. Use `<name>` or `{name}` in the path to place the task's slug at a specific location.
 - `projectsRoot` defaults to `~/workspace` for relative tmux project names. `adaptersDir` points at compiled adapters and `binaries` maps executable names to paths.
 - `stateFile` selects the task registry file. `maxOutput` sets the maximum character count for adapter tool output.
+- `instructions` and `commands` customize what Claude Desktop is told. See below.
 
 A requested agent takes precedence over the project's agent, the global agent, and Orca's default. The configured launcher receives the prompt as one shell argument in its worktree. A request for a different agent uses Orca's native launcher. Existing `AGENT_BRIDGE_DEFAULT_AGENT`, `AGENT_BRIDGE_PROJECTS_ROOT`, `AGENT_BRIDGE_ADAPTERS`, `AGENT_BRIDGE_MAX_OUTPUT`, and adapter `*_BIN` environment overrides are supported.
+
+## Custom instructions and voice commands
+
+The bridge doesn't hear you. Claude Desktop transcribes speech and picks tools based on the server's instructions and tool descriptions, so this is where customization goes.
+
+`instructions` is appended to the bridge's built-in instructions, which Claude Desktop receives when it connects:
+
+```yaml
+instructions: |
+  Keep spoken replies to one sentence.
+  "The app" means the chattable project.
+  Ask before starting more than three tasks at once.
+# Optional - Drop the built-in text and use only yours
+# instructionsMode: replace
+```
+
+The built-in text covers tool choice, approval and target rules. With `instructionsMode: replace` you have to restate whatever of that you still want.
+
+`commands` adds tools of your own. The key is the tool name. `triggers` are phrases added to the tool description and listed in the instructions, so Claude calls the tool when you say one of them.
+
+```yaml
+commands:
+  # Returns the prompt to Claude, which follows it
+  standup:
+    description: Summarize every running task.
+    triggers: ["standup", "what's everyone doing"]
+    prompt: Call tasks, then check_in on anything waiting on me. One sentence per task.
+
+  # Runs an existing tool with preset arguments
+  fix-lint:
+    description: Start a lint fix in a project.
+    triggers: ["fix lint in <project>"]
+    params:
+      project: Orca project name
+      agent: { description: Agent ID, optional: true }
+    tool: orca_start_task
+    args:
+      project: "{project}"
+      prompt: Run the linter and fix every error in {project}. Commit when clean.
+      agent: "{agent}"
+```
+
+Say "standup" or "fix lint in chattable". `{name}` placeholders in `prompt` and `args` are filled from `params`. Every param is a string and required unless `optional: true`. An arg that is exactly an optional placeholder is dropped when you don't give it, so the tool's own default applies. With both `tool` and `prompt`, the prompt is appended to the tool output.
+
+A command keeps its tool's read-only and approval flags. `confirmed` can't be preset in `args`, so commands on approval-gated tools still need your yes. The server refuses to start on an unknown tool, a missing or unknown arg, a placeholder in a non-string arg, an undeclared placeholder, or a name taken by another tool. Run `bun run check-config` in this folder to see the error, or `bun run check-config path/to/config.yaml` for another file.
+
+Config is read at startup. Quit and reopen Claude Desktop after editing it.
+
+Claude Code can make these edits with the `agent-bridge-config` skill in `.claude/skills/`. Ask "add a voice command that…" in this repo. To use it from any folder, link it with `ln -s "$PWD/.claude/skills/agent-bridge-config" ~/.claude/skills/`.
 
 ## Use Orca from Claude
 

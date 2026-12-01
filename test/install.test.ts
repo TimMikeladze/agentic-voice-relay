@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parse } from "yaml";
 import { executableFixture, root, server } from "./bridge-client.js";
 
@@ -40,6 +41,8 @@ test("migrates bridge settings to YAML and preserves the rest of Claude's regist
     expect(bridge.args).toEqual([server]);
     const yamlPath = join(home, ".config", "agent-bridge", "config.yaml");
     expect(bridge.env).toEqual({ AGENT_BRIDGE_CONFIG: yamlPath, CUSTOM_SETTING: "keep" });
+    const modeline = `# yaml-language-server: $schema=${pathToFileURL(join(root, "config.schema.json")).href}\n`;
+    expect(readFileSync(yamlPath, "utf8")).toStartWith(modeline);
     expect(parse(readFileSync(yamlPath, "utf8"))).toEqual({
       defaultAgent: "claude", projectsRoot: "/projects", binaries: { claude: "/old/claude", orca },
     });
@@ -49,15 +52,22 @@ test("migrates bridge settings to YAML and preserves the rest of Claude's regist
     expect(backup).toBeDefined();
     expect(readFileSync(join(directory, backup!), "utf8")).toBe(previous);
 
-    writeFileSync(yamlPath, "# My config\ndefaultAgent: opencode\nprojectsRoot: /projects\n");
+    writeFileSync(yamlPath, "# My config\ndefaultAgent: opencode\nprojectsRoot: /projects\n" +
+      "instructions: |\n  Keep replies short.\n  Ask before starting tasks.\n" +
+      "commands:\n  standup:\n    description: Summarize tasks.\n    prompt: Call tasks.\n");
     install(env);
     expect(parse(readFileSync(yamlPath, "utf8")).defaultAgent).toBe("opencode");
 
     install({ ...env, AGENT_BRIDGE_DEFAULT_AGENT: "codex" });
     const updated = readFileSync(yamlPath, "utf8");
+    expect(updated).toStartWith(modeline);
+    expect(updated.split("yaml-language-server").length).toBe(2);
     expect(updated).toContain("# My config");
+    expect(updated).toContain("instructions: |\n  Keep replies short.\n  Ask before starting tasks.\n");
     expect(parse(updated)).toEqual({
       defaultAgent: "codex", projectsRoot: "/projects", binaries: { orca },
+      instructions: "Keep replies short.\nAsk before starting tasks.\n",
+      commands: { standup: { description: "Summarize tasks.", prompt: "Call tasks." } },
     });
   } finally {
     rmSync(home, { recursive: true, force: true });

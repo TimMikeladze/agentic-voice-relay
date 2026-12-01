@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=./config.schema.json
 # Save only the settings you want to change in ~/.config/agent-bridge/config.yaml.
 # With no configured agent, the bridge uses the default reported by Orca.
 # defaultAgent: claude
@@ -14,3 +15,23 @@ projects:
     defaultAgent: claude
     launchCommand: aic
     worktreeRoot: ~/workspace/AmplifiedIndustries/monorepo-wt-<name>
+
+# Appended to the bridge's built-in instructions for Claude Desktop.
+instructions: |
+  Keep spoken replies to one sentence.
+
+# Each command becomes a tool. Claude calls it when you say a trigger phrase.
+commands:
+  standup:
+    description: Summarize every running task.
+    triggers: ["standup", "what's everyone doing"]
+    prompt: Call tasks, then check_in on anything waiting on me. One sentence per task.
+  fix-lint:
+    description: Start a lint fix in a project.
+    triggers: ["fix lint in <project>"]
+    params:
+      project: Orca project name
+    tool: orca_start_task
+    args:
+      project: "{project}"
+      prompt: Run the linter and fix every error in {project}. Commit when clean.

@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { homedir } from "node:os";
 import { createInterface } from "node:readline";
 import * as z from "zod";
-import { getBridgeConfig, resolveBinaryPath } from "./config.js";
+import { getBridgeConfig, placeholders, resolveBinaryPath, type CommandConfig } from "./config.js";
 import { checkIn, listVoiceTasks } from "./task-tools.js";
 import { serializeAdapterInventory, type AdapterInventory } from "./state.js";
 import type { Action, Adapter, AdapterContext, CommandOptions, CommandResult, ParameterSchema, ToolArguments } from "./adapters/_types.js";
@@ -127,6 +127,94 @@ const bridgeAdapter: Adapter = {
     },
   },
 };
+
+// ---------- configured commands ----------
+const commandAdapter: Adapter = { name: "command", label: "Command", bin: "", actions: {} };
+
+function fill(text: string, values: Record<string, string | undefined>) {
+  return text.replace(/\{([A-Za-z_][\w-]*)\}/g, (_, name: string) => values[name] ?? "");
+}
+
+function fillArgs(args: ToolArguments, values: Record<string, string | undefined>): ToolArguments {
+  return Object.fromEntries(Object.entries(args).flatMap(([key, value]) => {
+    if (typeof value !== "string") return [[key, value]];
+    const [only] = /^\{[A-Za-z_][\w-]*\}$/.test(value) ? placeholders(value) : [];
+    if (only && values[only] === undefined) return [];
+    return [[key, fill(value, values)]];
+  }));
+}
+
+function findTool(name: string): ToolEntry | undefined {
+  return Object.hasOwn(bridgeAdapter.actions, name)
+    ? { adapter: bridgeAdapter, action: bridgeAdapter.actions[name] }
+    : tools.get(name);
+}
+
+function commandAction(name: string, command: CommandConfig): Action {
+  const target = command.tool ? findTool(command.tool) : undefined;
+  const invalid = (message: string) => new Error(`Invalid command "${name}" in bridge config: ${message}`);
+  if (findTool(name)) throw invalid(`tool ${name} is already registered.`);
+  if (command.tool && !target) {
+    throw invalid(Object.hasOwn(config.commands, command.tool)
+      ? `tool ${command.tool} is another command.` : `unknown tool ${command.tool}.`);
+  }
+  const accepted = target ? propertiesFor(target.action) : {};
+  const unknown = Object.keys(command.args ?? {}).find((key) => !Object.hasOwn(accepted, key));
+  if (unknown) throw invalid(`${command.tool} does not accept ${unknown}.`);
+  const missing = target?.action.required?.find((key) => !Object.hasOwn(command.args ?? {}, key));
+  if (missing) throw invalid(`args must set ${missing} for ${command.tool}.`);
+  const mistyped = Object.entries(command.args ?? {}).find(([key, value]) =>
+    typeof value === "string" && placeholders(value).length ? accepted[key].type !== "string" : !matchesType(value, accepted[key]));
+  if (mistyped) throw invalid(`${command.tool} expects ${mistyped[0]} to be ${accepted[mistyped[0]].type}.`);
+
+  const params = Object.entries(command.params ?? {});
+  const phrases = command.triggers?.map((phrase) => `"${phrase}"`).join(", ");
+  return {
+    description: command.description + (phrases ? ` Use when the user says ${phrases}.` : ""),
+    params: Object.fromEntries(params.map(([key, param]) => [key, {
+      type: "string", description: typeof param === "string" ? param : param.description,
+    }])),
+    required: params.filter(([, param]) => typeof param === "string" || !param.optional).map(([key]) => key),
+    readOnly: target ? target.action.readOnly : true,
+    needsApproval: target?.action.needsApproval,
+    run: async (_ctx, args) => {
+      const values = Object.fromEntries(params.map(([key]) => [key, args[key] as string | undefined]));
+      const prompt = command.prompt ? fill(command.prompt, values) : "";
+      if (!target) return prompt;
+      const output = await callTool(target, {
+        ...fillArgs(command.args ?? {}, values),
+        ...(args.confirmed !== undefined ? { confirmed: args.confirmed } : {}),
+      });
+      return prompt ? `${output}\n\n${prompt}` : output;
+    },
+  };
+}
+
+function loadCommands() {
+  const actions = Object.entries(config.commands).map(([name, command]) => [name, commandAction(name, command)] as const);
+  for (const [name, action] of actions) {
+    commandAdapter.actions[name] = action;
+    tools.set(name, { adapter: commandAdapter, action });
+  }
+}
+
+const builtInInstructions =
+  "Drive coding-agent apps on this Mac through their CLIs. Prefer these tools over computer use. " +
+  "Use tasks to list voice-started work and check_in for a specific project or task. Tools tagged [needs user approval] require a spoken/typed yes first. " +
+  "When a user names an agent for an Orca task, pass its ID as agent in orca_start_task and keep the task prompt unchanged. " +
+  "Omit agent when the user leaves the choice to the bridge. " +
+  "Use orca_create_worktree, orca_new_terminal, and orca_read_terminal for direct Orca operations. " +
+  "Identify the requested project or worktree before calling these tools. Ask the user if the target is unclear.";
+
+function serverInstructions() {
+  const commands = Object.entries(config.commands).map(([name, { description, triggers }]) =>
+    `- ${name}: ${description}${triggers?.length ? ` Phrases: ${triggers.map((t) => `"${t}"`).join(", ")}.` : ""}`);
+  return [
+    config.instructionsMode === "replace" ? "" : builtInInstructions,
+    config.instructions?.trim() ?? "",
+    commands.length ? "Configured commands. Call the tool when the user says one of its phrases or asks for it:\n" + commands.join("\n") : "",
+  ].filter(Boolean).join("\n\n");
+}
 
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
 
@@ -275,13 +363,7 @@ async function handle({ id, method, params }: z.infer<typeof requestSchema>) {
           protocolVersion: version && protocolVersions.includes(version) ? version : protocolVersions[0],
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "agent-bridge", version: "0.1.0" },
-          instructions:
-            "Drive coding-agent apps on this Mac through their CLIs. Prefer these tools over computer use. " +
-            "Use tasks to list voice-started work and check_in for a specific project or task. Tools tagged [needs user approval] require a spoken/typed yes first. " +
-            "When a user names an agent for an Orca task, pass its ID as agent in orca_start_task and keep the task prompt unchanged. " +
-            "Omit agent when the user leaves the choice to the bridge. " +
-            "Use orca_create_worktree, orca_new_terminal, and orca_read_terminal for direct Orca operations. " +
-            "Identify the requested project or worktree before calling these tools. Ask the user if the target is unclear.",
+          instructions: serverInstructions(),
         });
       }
       case "ping":
@@ -289,8 +371,6 @@ async function handle({ id, method, params }: z.infer<typeof requestSchema>) {
       case "tools/list":
         return reply(id, {
           tools: [
-            { name: "bridge_adapters", description: "[read-only] List the agent apps this bridge can drive and their actions as YAML.",
-              inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true } },
             ...Object.entries(bridgeAdapter.actions).map(([name, action]) => toolSchema(name, { adapter: bridgeAdapter, action })),
             ...[...tools.entries()].map(([n, t]) => toolSchema(n, t)),
           ],
@@ -299,9 +379,7 @@ async function handle({ id, method, params }: z.infer<typeof requestSchema>) {
         const call = toolCallSchema.safeParse(params);
         if (!call.success) return fail(id, -32602, "Invalid tool call parameters");
         const { name, arguments: args } = call.data;
-        const entry = Object.hasOwn(bridgeAdapter.actions, name)
-          ? { adapter: bridgeAdapter, action: bridgeAdapter.actions[name] }
-          : tools.get(name);
+        const entry = findTool(name);
         if (!entry) return fail(id, -32602, `Unknown tool: ${name}`);
         const text = await callTool(entry, args ?? {});
         return reply(id, { content: [{ type: "text", text }] });
@@ -316,6 +394,7 @@ async function handle({ id, method, params }: z.infer<typeof requestSchema>) {
 }
 
 await loadAdapters();
+loadCommands();
 const rl = createInterface({ input: process.stdin });
 rl.on("line", (line) => {
   if (!line.trim()) return;

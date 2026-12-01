@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse, stringify } from "yaml";
-import { call, executableFixture, listTools, server } from "./bridge-client.js";
+import { call, executableFixture, listTools, root, server } from "./bridge-client.js";
 
 let directory: string;
 
@@ -77,6 +77,27 @@ test("reports the file and invalid fields when YAML config does not match the sc
   expect(result.stderr).toContain("maxOutput");
   expect(result.stderr).toContain("binaries.orca");
   expect(result.stderr).toContain("projects.sample.launchCommand");
+});
+
+test("the example config loads and the generated JSON Schema covers commands", async () => {
+  const env = { AGENT_BRIDGE_CONFIG: join(root, "config.example.yaml"), ORCA_BIN: executableFixture("fake-orca", directory) };
+  expect(await call("standup", {}, env)).toContain("Call tasks");
+  const schema = JSON.parse(readFileSync(join(root, "config.schema.json"), "utf8"));
+  expect(schema.additionalProperties).toBe(false);
+  expect(schema.properties.commands.additionalProperties.properties.args.description).toContain("confirmed");
+});
+
+test("check-config reports commands or the invalid field", () => {
+  const check = (path: string) => spawnSync("node", [join(root, "dist", "check-config.js"), path], { encoding: "utf8" });
+  const ok = check(join(root, "config.example.yaml"));
+  expect(ok.status).toBe(0);
+  expect(ok.stdout).toContain("Commands: standup, fix-lint");
+
+  const path = join(directory, "bad.yaml");
+  writeFileSync(path, "commands:\n  bad:\n    description: x\n    tool: nope\n");
+  const bad = check(path);
+  expect(bad.status).toBe(1);
+  expect(bad.stderr).toContain('Invalid command "bad" in bridge config: unknown tool nope.');
 });
 
 test("returns the adapter inventory as YAML inside an MCP response", async () => {

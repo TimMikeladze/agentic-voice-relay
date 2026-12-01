@@ -8,9 +8,10 @@
     "node": ">=18"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node dist/config-schema.js",
     "typecheck": "tsc --noEmit",
     "start": "node dist/server.js",
+    "check-config": "node dist/check-config.js",
     "install:desktop": "bun run build && node dist/install.js",
     "test": "bun run build && bun test"
   },
