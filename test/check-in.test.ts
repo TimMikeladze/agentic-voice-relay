@@ -72,6 +72,18 @@ test("lists live status and checks in by project, name, or id with cleaned outpu
   }
 });
 
+test("a task name selects the latest record in its Orca session", async () => {
+  await call("orca_start_task", { project: "Chattable", prompt: "Start checks", name: "verify" }, env);
+  await call("orca_send", { worktree, terminal, text: "Review check results" }, env);
+  const [start, followUp] = rows();
+  writeFileSync(registry, stringify([followUp, start]));
+
+  expect(parse(await call("check_in", { target: "verify" }, env))).toMatchObject({
+    id: followUp.id, prompt: "Review check results",
+  });
+  expect(parse(await call("check_in", { target: start.id }, env))).toMatchObject({ id: start.id });
+});
+
 test("prunes gone terminals and preserves entries when Orca is unreachable", async () => {
   await call("orca_start_task", { project: "Chattable", prompt: "Run checks" }, env);
   const [row] = rows();
@@ -80,6 +92,28 @@ test("prunes gone terminals and preserves entries when Orca is unreachable", asy
   expect(rows()).toHaveLength(1);
   expect(parse(await call("tasks", {}, { ...env, AGENT_BRIDGE_TEST_GONE: "1" }))).toEqual([]);
   expect(rows()).toEqual([]);
+});
+
+test.each([false, true])("requires Orca host coverage before pruning a missing task (chat: %s)", async (chat) => {
+  env.AGENT_BRIDGE_TEST_CHAT = chat ? "1" : undefined;
+  await call("orca_launch_agent", { worktree, prompt: "Run checks" }, env);
+  const [row] = rows();
+  const gone = { ...env, AGENT_BRIDGE_TEST_GONE: "1" };
+  for (const scope of [{ AGENT_BRIDGE_TEST_OMITTED_HOST: "local" }, { AGENT_BRIDGE_TEST_NO_HOST_SCOPE: "1" }]) {
+    expect(parse(await call("tasks", {}, { ...gone, ...scope }))[0]).toMatchObject({ id: row.id });
+    expect(rows()).toEqual([row]);
+  }
+  expect(parse(await call("tasks", {}, { ...gone, AGENT_BRIDGE_TEST_OMITTED_HOST: "ssh:other" }))).toEqual([]);
+  expect(rows()).toEqual([]);
+});
+
+test("does not read or prune a registered terminal reported in a different Orca worktree", async () => {
+  await call("orca_launch_agent", { worktree, prompt: "Run checks" }, env);
+  const [row] = rows();
+  const checked = await call("check_in", { target: row.id }, { ...env, AGENT_BRIDGE_TEST_WRONG_TERMINAL_WORKTREE: "1" });
+  expect(checked).toContain("different worktree");
+  expect(checked).not.toContain("All checks passed");
+  expect(rows()).toEqual([row]);
 });
 
 test("finds an Orca terminal by project when the registry has no entry", async () => {
@@ -91,6 +125,23 @@ test("finds an Orca terminal by project when the registry has no entry", async (
   const commands: string[][] = readFileSync(env.AGENT_BRIDGE_TEST_ORCA_LOG!, "utf8").trim().split("\n").map((line) => JSON.parse(line));
   expect(commands.find((args) => args[1] === "read")).toContain("60");
   expect(existsSync(registry)).toBe(false);
+});
+
+test("checks in on the selected Orca terminal when an untracked project has multiple sessions", async () => {
+  const multiple = { ...env, AGENT_BRIDGE_TEST_SECOND_TERMINAL: "1" };
+  const choice = "orca-terminal:repo-chattable:term_second";
+  expect(await call("check_in", { target: "Chattable" }, multiple)).toContain(choice);
+  expect(parse(await call("check_in", { target: choice }, multiple))).toMatchObject({
+    session: { transport: "orca", terminal: "term_second" }, output: ["Second agent output"],
+  });
+  expect(await call("check_in", { target: "orca-terminal:repo-shared-a:term_second" }, multiple)).toContain("No live session found");
+  expect(await call("check_in", { target: choice }, env)).toContain("No live session found");
+  expect(existsSync(registry)).toBe(false);
+});
+
+test("finds an existing Orca session in a folder project", async () => {
+  expect(parse(await call("check_in", { target: "Chattable" }, { ...env, AGENT_BRIDGE_TEST_REPO_KIND: "folder" })))
+    .toMatchObject({ project: "Chattable", session: { terminal } });
 });
 
 test("requires an explicit worktree and refuses a mismatched handle for follow-up", async () => {
@@ -160,6 +211,16 @@ test("tracks Orca native chats by their session ID and reads the transcript", as
   const checked = parse(await call("check_in", { target: row.id }, env));
   expect(checked.output).toEqual(["The chat is working."]);
   expect(readFileSync(env.AGENT_BRIDGE_TEST_ORCA_LOG!, "utf8")).toContain("orca_session_id:chat-session");
+});
+
+test("refuses an Orca transcript returned for a different chat", async () => {
+  env.AGENT_BRIDGE_TEST_CHAT = "1";
+  await call("orca_launch_agent", { worktree, prompt: "Start a chat" }, env);
+  const [row] = rows();
+  const checked = await call("check_in", { target: row.id }, { ...env, AGENT_BRIDGE_TEST_WRONG_TRANSCRIPT: "1" });
+  expect(checked).toContain("different chat");
+  expect(checked).not.toContain("The chat is working.");
+  expect(rows()).toEqual([row]);
 });
 
 test("leaves agent selection unresolved when Orca has multiple agents and no default", async () => {

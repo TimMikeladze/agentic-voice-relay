@@ -7,7 +7,7 @@ import { launchOrcaAgent, sendOrcaFollowUp, startOrcaTask } from "./_orca-launch
 import { listOrcaAgents, listOrcaWorktrees, orcaStatus } from "./_orca-live.js";
 import { orcaOperations } from "./_orca-operations.js";
 import { createOrcaWorktree, worktreeMoveAction } from "./_orca-worktrees.js";
-import { execOrca, explicitTarget, resolveRepo, resolveWorktree, verifyTerminal } from "./_orca-targets.js";
+import { execOrca, explicitTarget, orcaTextFlag, resolveRepo, resolveWorktree, verifyTerminal } from "./_orca-targets.js";
 import type { Adapter } from "./_types.js";
 
 const { defaultAgent } = getBridgeConfig();
@@ -68,6 +68,14 @@ export default {
           const where = [agent.repo ?? agent.project, agent.workspace].filter(Boolean).join(" / ");
           const status = orcaStatus(agent.state ?? "unknown", unread);
           lines.push(`${where} — ${status}${agent.title ? ` — ${agent.title.slice(0, 120)}` : ""}`);
+        }
+        if (target?.isUnread && matches.length === 0) {
+          lines.push(`${target.displayName || target.branch || target.selector} — waiting on you`);
+        }
+        for (const tree of worktrees?.worktrees ?? []) {
+          if (tree.repoId === repo?.id && tree.isUnread && !matches.some((agent) => agent.worktreeId === tree.id)) {
+            lines.push(`${tree.displayName || tree.branch || tree.id} — waiting on you`);
+          }
         }
         const tail = hidden ? `\n(${hidden} finished agent(s) hidden; pass include_done to see them)` : "";
         return (lines.join("\n") || "No active agents.") + tail;
@@ -175,8 +183,8 @@ export default {
         const target = await resolveWorktree(ctx, worktree);
         const { text } = await execOrca(ctx, [
           "terminal", "create", ...target.environmentArgs, "--worktree", target.selector, "--keep-open",
-          ...(args.command ? ["--command", args.command] : []),
-          ...(args.title ? ["--title", args.title] : []),
+          ...(args.command ? orcaTextFlag("--command", args.command) : []),
+          ...(args.title ? orcaTextFlag("--title", args.title) : []),
           ...(args.focus === true ? ["--focus"] : []),
         ]);
         return text;

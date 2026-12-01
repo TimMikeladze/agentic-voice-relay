@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { setTimeout as delay } from "node:timers/promises";
 import * as z from "zod";
 import { slug } from "./_lib.js";
-import { execOrca, explicitTarget, fetchRepo, OrcaCommandError, resolveRepo, resolveWorktree, terminalListSchema, type Repo } from "./_orca-targets.js";
+import { execOrca, explicitTarget, fetchRepo, OrcaCommandError, orcaTextFlag, remoteRepoHost, resolveRepo, resolveWorktree, terminalListSchema, type Repo } from "./_orca-targets.js";
 import type { Action, AdapterContext } from "./_types.js";
 
 const localArgs = ["--environment", "local"];
@@ -30,7 +30,7 @@ interface CreateOptions {
 function requireLocal(operation: string, repo?: Repo) {
   const environment = process.env.ORCA_ENVIRONMENT?.trim();
   if ((environment && environment !== "local") || process.env.ORCA_PAIRING_CODE?.trim()
-      || (repo && (!isAbsolute(repo.path) || repo.connectionId || (repo.hostId && repo.hostId !== "local")))) {
+      || (repo && (!isAbsolute(repo.path) || remoteRepoHost(repo)))) {
     throw new Error(`${operation} requires a local Git repository.`);
   }
 }
@@ -188,7 +188,7 @@ export async function createOrcaWorktree(ctx: AdapterContext, options: CreateOpt
   const { agent, prompt, worktreeRoot } = options;
   const fetchFirst = options.fetchFirst === true;
   const repo = options.repo ?? await resolveRepo(ctx, project);
-  const launchArgs = agent ? ["--agent", agent, ...(prompt !== undefined ? ["--prompt", prompt] : [])] : [];
+  const launchArgs = agent ? ["--agent", agent, ...(prompt !== undefined ? orcaTextFlag("--prompt", prompt) : [])] : [];
   if (!worktreeRoot) {
     if (fetchFirst) {
       requireLocal("fetch_first", repo);
@@ -297,6 +297,11 @@ export const worktreeMoveAction: Action = {
       if (!move.ok) throw new Error(`Git did not confirm moving ${source} to ${dest}. ${gitError(move)}`);
       const destGit = await localGitRoot(ctx, dest).catch(() => undefined);
       if (destGit?.gitDirectory !== sourceGit.gitDirectory) {
+        const nested = join(dest, basename(source));
+        const nestedGit = await localGitRoot(ctx, nested).catch(() => undefined);
+        if (nestedGit?.gitDirectory === sourceGit.gitDirectory) {
+          throw new Error(`Git moved ${source} to ${nested} after the requested destination became occupied. Inspect that checkout before retrying.`);
+        }
         throw new Error(`Git reported success but did not register the selected worktree at ${dest}. Inspect the Git worktree list before retrying.`);
       }
       const worktree = await refreshWorktree(ctx, repo, dest).catch((error: unknown) => {

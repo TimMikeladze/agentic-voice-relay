@@ -37,7 +37,7 @@ export default {
         });
         return trackTask({
           app: "term", project: a.project, worktreePath, name, agent: prog, prompt: rest.join(" "),
-          session: { transport: "tmux", session: started.session, created: started.created },
+          session: { transport: "tmux", session: started.session, created: started.created, socket: started.socket },
         }, started.text);
       },
     },
@@ -46,7 +46,7 @@ export default {
       description: "Show the last lines of any bridge session's screen.",
       params: { session: { type: "string" }, lines: { type: "integer" } },
       required: ["session"],
-      run: async (ctx, a: { session: string; lines?: number }) => capture(ctx.exec, await findSession(ctx.exec, undefined, a.session), a.lines || 30),
+      run: async (ctx, a: { session: string; lines?: number }) => capture(ctx.exec, await findSession(ctx.exec, undefined, a.session), a.lines || 30, true),
     },
     send: {
       description: "Type a message into any bridge session and press Enter.",

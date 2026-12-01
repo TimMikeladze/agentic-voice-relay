@@ -17,6 +17,12 @@ const terminal = {
   handle: "term_target", worktreeId: worktreeInfo.id, worktreePath: path, tabId: "tab1", leafId: "leaf1",
   title: "Agent terminal", connected: true, agentIdentity: "claude",
 };
+const otherTerminal = { ...terminal, handle: "term_second", tabId: "tab2", leafId: "leaf2", title: "Second agent terminal" };
+const omittedHost = process.env.AGENT_BRIDGE_TEST_OMITTED_HOST;
+const hostScope = process.env.AGENT_BRIDGE_TEST_NO_HOST_SCOPE === "1" ? undefined : {
+  hostIds: omittedHost === "local" ? [] : ["local"],
+  omittedHostIds: omittedHost ? [omittedHost] : [],
+};
 const voice = process.env.AGENT_BRIDGE_TEST_TASKS === "1";
 const chat = process.env.AGENT_BRIDGE_TEST_CHAT === "1";
 const outcome = chat
@@ -25,7 +31,7 @@ const outcome = chat
 
 if (args[0] === "repo" && args[1] === "list") {
   reply({ repos: [
-    { id: "repo-chattable", path: process.env.AGENT_BRIDGE_TEST_REPO || "/repos/chattable", displayName: "Chattable", kind: "git" },
+    { id: "repo-chattable", path: process.env.AGENT_BRIDGE_TEST_REPO || "/repos/chattable", displayName: "Chattable", kind: process.env.AGENT_BRIDGE_TEST_REPO_KIND || "git" },
     { id: "repo-shared-a", path: "/repos/a/shared", displayName: "shared", kind: "git" },
     { id: "repo-shared-b", path: "/repos/b/shared", displayName: "shared", kind: "git" },
   ] });
@@ -56,12 +62,16 @@ if (args[0] === "repo" && args[1] === "list") {
     console.log(JSON.stringify({ ok: false, error: { code: "runtime_unavailable", message: "Host unavailable" } }));
     process.exitCode = 1;
   } else if (voice) {
-    reply({ terminals: process.env.AGENT_BRIDGE_TEST_GONE === "1" ? [] : [terminal], truncated: false });
+    const listed = process.env.AGENT_BRIDGE_TEST_WRONG_TERMINAL_WORKTREE === "1"
+      ? { ...terminal, worktreeId: "repo-shared-a::/worktrees/other" } : terminal;
+    const terminals = process.env.AGENT_BRIDGE_TEST_GONE === "1" ? [] : [listed];
+    if (process.env.AGENT_BRIDGE_TEST_SECOND_TERMINAL === "1") terminals.push(otherTerminal);
+    reply({ terminals, truncated: false, hostScope });
   } else {
     reply({ terminals: [terminal, { handle: "term_duplicate" }, { handle: "term_duplicate" }], truncated: false });
   }
 } else if (voice && args[0] === "terminal" && args[1] === "read") {
-  reply({ terminal: { handle: value("--terminal"), status: "running", tail: [
+  reply({ terminal: { handle: value("--terminal"), status: "running", tail: value("--terminal") === otherTerminal.handle ? ["Second agent output"] : [
     "First line", "\u001b[32mRan checks\u001b[0m", "⠋ Working…", "All checks passed",
   ] } });
 } else if (voice && args[0] === "terminal" && args[1] === "send") {
@@ -75,15 +85,18 @@ if (args[0] === "repo" && args[1] === "list") {
     console.log(JSON.stringify({ ok: false, error: { code: "runtime_unavailable", message: "Host unavailable" } }));
     process.exitCode = 1;
   } else {
-    reply({ agents: [{
+    reply({ agents: process.env.AGENT_BRIDGE_TEST_GONE === "1" ? [] : [{
       kind: chat ? "chat" : "terminal", worktreeId: worktreeInfo.id, paneKey: "tab1:leaf1",
       terminalHandle: chat ? undefined : terminal.handle, agent: "claude", repo: "Chattable",
       workspace: "Chattable task", state: process.env.AGENT_BRIDGE_TEST_AGENT_STATE || "working",
       title: "Checking the change", orcaSessionId: "chat-session",
-    }], truncated: false });
+    }], truncated: false, hostScope });
   }
 } else if (voice && args[0] === "agent" && args[1] === "read") {
-  reply({ state: "working", entries: [{ role: "assistant", text: "The chat is working." }] });
+  reply({
+    orcaSessionId: process.env.AGENT_BRIDGE_TEST_WRONG_TRANSCRIPT === "1" ? "different-chat" : "chat-session",
+    state: "working", entries: [{ role: "assistant", text: "The chat is working." }],
+  });
 } else if (args[0] === "agent" && args[1] === "list") {
   console.log(JSON.stringify({ ok: true, error: null, result: { agents: [
     { repo: "Chattable", worktreeId: worktreeInfo.id, workspace: "main", state: "working", title: "Fix flaky benchmark runner" },

@@ -14,7 +14,7 @@ const replySchema = z.object({
 });
 
 export class OrcaCommandError extends Error {
-  constructor(message: string, readonly code?: string) {
+  constructor(message: string, readonly code?: string, readonly result?: unknown) {
     super(message);
     this.name = "OrcaCommandError";
   }
@@ -37,10 +37,15 @@ export async function execOrca(ctx: AdapterContext, args: string[], options?: Co
     const error = reply.success ? reply.data.error : undefined;
     const detail = error?.data?.nextSteps?.[0] || error?.message
       || response.stderr.trim() || response.stdout.trim() || `exit ${response.code}`;
-    throw new OrcaCommandError(`${command} failed: ${detail}`, error?.code);
+    const result = response.code === 1 && !response.timedOut && reply.success && reply.data.ok ? reply.data.result : undefined;
+    throw new OrcaCommandError(`${command} failed: ${detail}`, error?.code, result);
   }
   if (!reply.success) throw new Error(`${command} returned invalid JSON`);
   return { text: response.stdout, result: reply.data.result };
+}
+
+export function orcaTextFlag(flag: string, value: string): string[] {
+  return value.startsWith("--") ? [`${flag}=${value}`] : [flag, value];
 }
 
 export function explicitTarget(value: unknown, field: string): string {
@@ -59,10 +64,18 @@ const repoSchema = z.object({
   kind: z.string().optional(),
   worktreeBaseRef: z.string().nullish(),
   hostId: z.string().nullish(),
+  executionHostId: z.string().nullish(),
   connectionId: z.string().nullish(),
 });
 const repoListSchema = z.object({ repos: z.array(repoSchema) });
 export type Repo = z.infer<typeof repoSchema>;
+
+export function remoteRepoHost(repo: Repo): string | undefined {
+  const host = repo.executionHostId?.trim() || repo.hostId?.trim();
+  if (host && host !== "local") return host;
+  const connection = repo.connectionId?.trim();
+  return connection ? `ssh:${encodeURIComponent(connection)}` : undefined;
+}
 
 export async function resolveRepo(
   ctx: AdapterContext, project: string, allowFolder = false, environmentArgs: string[] = [],
@@ -166,6 +179,10 @@ export async function verifyTerminal(ctx: AdapterContext, target: WorktreeTarget
   if (truncated) throw new Error("Orca returned a truncated terminal list. Could not verify a unique terminal handle.");
   const matches = terminals.filter((terminal) => terminal.handle === handle);
   if (matches.length > 1) throw new Error(`Ambiguous terminal "${handle}" in the selected worktree.`);
-  if (matches.length === 0) throw new Error(`Terminal "${handle}" not found in worktree "${target.selector}".`);
-  return matches[0];
+  const [terminal] = matches;
+  if (!terminal) throw new Error(`Terminal "${handle}" not found in worktree "${target.selector}".`);
+  if (target.id && terminal.worktreeId && terminal.worktreeId !== target.id) {
+    throw new Error(`Terminal "${handle}" belongs to a different worktree than "${target.selector}".`);
+  }
+  return terminal;
 }

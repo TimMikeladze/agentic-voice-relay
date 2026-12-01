@@ -7,7 +7,7 @@ import type { TaskLocation } from "../state.js";
 import { slug } from "./_lib.js";
 import { agentForTerminal, defaultOrcaEnvironment, listOrcaAgents } from "./_orca-live.js";
 import {
-  execOrca, explicitTarget, resolveRepo, resolveWorktree, verifyTerminal,
+  execOrca, explicitTarget, OrcaCommandError, orcaTextFlag, remoteRepoHost, resolveRepo, resolveWorktree, verifyTerminal,
   type Repo, type WorktreeTarget,
 } from "./_orca-targets.js";
 import type { AdapterContext } from "./_types.js";
@@ -17,8 +17,8 @@ const installedSchema = z.object({
   agents: z.array(z.object({ id: z.string().min(1), default: z.boolean().optional() })),
 });
 
-export async function chooseAgent(
-  ctx: AdapterContext, project?: OrcaProjectConfig, requested?: string, target?: WorktreeTarget,
+async function chooseAgent(
+  ctx: AdapterContext, project: OrcaProjectConfig | undefined, requested: string | undefined, location: WorktreeTarget | Repo,
 ) {
   const configured = project?.defaultAgent ?? getBridgeConfig().defaultAgent;
   const agent = requested?.trim() ? explicitTarget(requested, "agent ID") : configured;
@@ -27,13 +27,27 @@ export async function chooseAgent(
     return { agent: agent ?? command.trim().split(/\s+/)[0], command };
   }
   if (agent) return { agent };
+  const target = "selector" in location ? location : await defaultAgentWorktree(ctx, location);
   const scope = target ? [...target.environmentArgs, "--worktree", target.selector] : [];
   const { result } = await execOrca(ctx, ["agent", "installed", ...scope]);
   const { agents } = installedSchema.parse(result);
   const defaults = agents.filter((item) => item.default);
-  const selected = defaults.length === 1 ? defaults[0] : agents.length === 1 ? agents[0] : undefined;
+  const selected = defaults.length === 1 ? defaults[0] : undefined;
   if (!selected) throw new Error("Choose an agent or set defaultAgent in YAML. Orca did not report a single default.");
   return { agent: selected.id };
+}
+
+async function defaultAgentWorktree(ctx: AdapterContext, repo: Repo): Promise<WorktreeTarget | undefined> {
+  const host = remoteRepoHost(repo);
+  if (!host) return;
+  const id = `${repo.id}::${repo.path}`;
+  try {
+    const target = await resolveWorktree(ctx, `id:${id}`);
+    if (target.id !== id || target.hostId !== host) throw new Error("Orca returned a different worktree or execution host.");
+    return target;
+  } catch (error) {
+    throw new Error(`Could not check Orca's default agent for ${projectName(repo)}. Choose an agent or set defaultAgent. ${String(error)}`, { cause: error });
+  }
 }
 
 const outcomeSchema = z.object({
@@ -41,14 +55,15 @@ const outcomeSchema = z.object({
   handle: z.string().nullish(),
   sessionId: z.string().nullish(),
 });
-const receiptSchema = z.object({
+const launchSchema = z.object({
   outcome: outcomeSchema.optional(),
+  prompt: z.object({ outcome: z.string() }).nullish(),
+});
+const receiptSchema = launchSchema.extend({
   terminal: z.object({ handle: z.string() }).optional(),
   agentTerminalHandle: z.string().nullish(),
   terminalHandle: z.string().nullish(),
-  launch: z.object({
-    outcome: outcomeSchema.optional(),
-  }).nullish(),
+  launch: launchSchema.nullish(),
 });
 
 const creationSchema = z.object({
@@ -72,6 +87,17 @@ function receiptSession(result: unknown, environment?: string, worktreeId?: stri
     return { transport: "orca-chat", sessionId: started.sessionId ?? handle, environment, worktreeId };
   }
   return { transport: "orca", terminal: handle, environment, worktreeId };
+}
+
+function launchOutput(reply: { result: unknown; text: string }, path: string): string {
+  const receipt = receiptSchema.safeParse(reply.result);
+  if (!receipt.success) return reply.text;
+  const outcome = (receipt.data.launch ?? receipt.data).prompt?.outcome;
+  if (outcome && outcome !== "journaled" && outcome !== "handed-to-terminal") {
+    const delivery = outcome === "not-delivered" ? "failed" : "is unconfirmed";
+    return `${reply.text.trimEnd()}\n\nThe agent started in ${path}. Prompt delivery ${delivery}. Check the existing session before retrying.`;
+  }
+  return reply.text;
 }
 
 function worktreePath(target: { path?: string; id?: string }): string | undefined {
@@ -106,11 +132,11 @@ async function launchInWorktree(
   if (!path) throw new Error("Orca did not report the worktree path.");
   const scope = [...target.environmentArgs, "--worktree", target.selector];
   const reply = command
-    ? await execOrca(ctx, ["terminal", "create", ...scope, "--keep-open", "--title", name, "--command", `${command} ${shellArgument(prompt)}`])
-    : await execOrca(ctx, ["agent", "launch", ...scope, "--agent", agent, "--prompt", prompt], { timeoutMs: 120000 });
+    ? await execOrca(ctx, ["terminal", "create", ...scope, "--keep-open", ...orcaTextFlag("--title", name), ...orcaTextFlag("--command", `${command} ${shellArgument(prompt)}`)])
+    : await execOrca(ctx, ["agent", "launch", ...scope, "--agent", agent, ...orcaTextFlag("--prompt", prompt)], { timeoutMs: 120000 });
   const session = receiptSession(reply.result, target.environmentArgs[1] ?? defaultOrcaEnvironment(), target.id);
-  if (!session) return `${reply.text.trimEnd()}\n\nThe action succeeded. Orca did not report a session identity for the task registry.`;
-  return trackTask({ app: "orca", project: projectName(repo), name, worktreePath: path, agent, prompt, session }, reply.text);
+  if (!session) return `${reply.text.trimEnd()}\n\nOrca did not report a session identity for the task registry. Check the worktree before retrying.`;
+  return trackTask({ app: "orca", project: projectName(repo), name, worktreePath: path, agent, prompt, session }, launchOutput(reply, path));
 }
 
 export async function launchOrcaAgent(
@@ -130,7 +156,7 @@ export async function startOrcaTask(
   const project = explicitTarget(args.project, "project");
   const repo = await resolveRepo(ctx, project);
   const prefs = forRepo(repo, project);
-  const { agent, command } = await chooseAgent(ctx, prefs, args.agent);
+  const { agent, command } = await chooseAgent(ctx, prefs, args.agent, repo);
   const name = args.name?.trim() || slug(args.prompt);
   const staged = Boolean(command || prefs?.worktreeRoot);
   const created = await createOrcaWorktree(ctx, {
@@ -144,7 +170,7 @@ export async function startOrcaTask(
     ? { id: createdReceipt.launch.worktreeId, path: undefined, address: undefined } : undefined);
   const path = worktree && worktreePath(worktree);
   if (!worktree || !path) {
-    return `${created.text.trimEnd()}\n\nOrca created the worktree but did not report its path. Use orca_worktrees to locate it.`;
+    return `${created.text.trimEnd()}\n\nOrca did not report a path. Check orca_worktrees before retrying.`;
   }
   if (staged) {
     const selector = worktree.address?.worktree ?? (worktree.id ? `id:${worktree.id}` : `path:${path}`);
@@ -163,12 +189,13 @@ export async function startOrcaTask(
   }
   const session = receiptSession(created.result, worktree.address?.environment ?? defaultOrcaEnvironment(), worktree.id);
   if (!session) return `${created.text.trimEnd()}\n\nOrca did not report a session identity for the task registry.`;
-  return trackTask({ app: "orca", project: projectName(repo), name, worktreePath: path, agent, prompt: args.prompt, session }, created.text);
+  return trackTask({ app: "orca", project: projectName(repo), name, worktreePath: path, agent, prompt: args.prompt, session }, launchOutput(created, path));
 }
 
 const stageSchema = z.object({ stage: z.string().optional(), stages: z.array(z.string()).optional() });
 const submissionSchema = z.object({
   accepted: z.boolean().optional(),
+  handle: z.string().optional(),
   stage: z.string().optional(),
   stages: z.array(z.string()).optional(),
   prompt: stageSchema.nullish(),
@@ -176,6 +203,7 @@ const submissionSchema = z.object({
 });
 
 const sendSchema = submissionSchema.extend({ send: submissionSchema.optional() });
+const refusedSendSchema = z.object({ send: z.object({ handle: z.string(), accepted: z.literal(false) }) });
 
 export async function sendOrcaFollowUp(
   ctx: AdapterContext,
@@ -194,20 +222,24 @@ export async function sendOrcaFollowUp(
   const agents = await listOrcaAgents(ctx, environment).catch(() => undefined);
   const agent = agentForTerminal(agents?.agents ?? [], pane);
   const { result } = await execOrca(ctx, [
-    "terminal", "send", ...target.environmentArgs, "--terminal", terminal, "--text", args.text, "--enter",
+    "terminal", "send", ...target.environmentArgs, "--terminal", terminal, ...orcaTextFlag("--text", args.text), "--enter",
     "--wait-submit", String(wait),
-  ], { timeoutMs: (wait + 10) * 1000 });
+  ], { timeoutMs: (wait + 15) * 1000 }).catch((error: unknown) => {
+    if (error instanceof OrcaCommandError && refusedSendSchema.safeParse(error.result).success) return { result: error.result };
+    throw error;
+  });
   const receipt = sendSchema.safeParse(result);
   if (!receipt.success) throw new Error("Orca returned an unrecognized delivery receipt. Check the terminal before resending.");
-  const { accepted, stage, stages, prompt, submission } = receipt.data.send ?? receipt.data;
+  const { accepted, handle, stage, stages, prompt, submission } = receipt.data.send ?? receipt.data;
+  if (handle !== undefined && handle !== terminal) throw new Error("Orca returned a delivery receipt for a different terminal. Check the terminal before resending.");
   const observed = [stage, ...(stages ?? []), prompt?.stage, ...(prompt?.stages ?? []),
     submission?.stage, ...(submission?.stages ?? [])];
-  const pickedUp = observed.includes("turn_started");
-  const delivered = accepted === true || pickedUp || observed.includes("input_accepted");
+  const pickedUp = accepted !== false && observed.includes("turn_started");
+  const delivered = accepted ?? (pickedUp || observed.includes("input_accepted"));
   const output = stringify({
     accepted: delivered,
     pickedUp,
-    status: pickedUp ? "turn started" : delivered ? "input accepted; turn start unconfirmed" : "delivery unconfirmed",
+    status: pickedUp ? "turn started" : delivered ? "input accepted; turn start unconfirmed" : accepted === false ? "input refused" : "delivery unconfirmed",
     receipt: result,
   });
   if (!delivered) return output;

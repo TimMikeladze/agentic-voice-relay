@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import * as z from "zod";
-import { execOrca, explicitTarget, OrcaCommandError, resolveWorktree, verifyTerminal } from "./_orca-targets.js";
+import { execOrca, explicitTarget, OrcaCommandError, orcaTextFlag, resolveWorktree, verifyTerminal } from "./_orca-targets.js";
 import type { Action, AdapterContext, ToolArguments } from "./_types.js";
 
 const terminalParams = {
@@ -30,6 +30,7 @@ const terminalRead = z.object({
 });
 const sendReceipt = z.object({ send: z.object({ accepted: z.literal(true) }) });
 const exitReceipt = z.object({ wait: z.object({ condition: z.literal("exit"), satisfied: z.literal(true), status: z.literal("exited") }) });
+const incompleteExitReceipt = z.object({ wait: z.object({ condition: z.literal("exit"), satisfied: z.literal(false) }) });
 const switchReceipt = z.object({ focus: z.object({ navigated: z.boolean().optional() }) });
 const runningCommands = new Set<string>();
 
@@ -55,7 +56,9 @@ async function waitForExit(ctx: AdapterContext, target: string[], timeoutMs: num
     exitReceipt.parse(result);
     return true;
   } catch (error) {
-    if (error instanceof OrcaCommandError && error.code === "timeout") return false;
+    if (error instanceof OrcaCommandError && (error.code === "timeout" || incompleteExitReceipt.safeParse(error.result).success)) {
+      return false;
+    }
     throw error;
   }
 }
@@ -206,10 +209,7 @@ export const orcaOperations: Record<string, Action> = {
       if (parent_worktree !== undefined && no_parent) throw new Error("Choose either parent_worktree or no_parent.");
       const parent = parent_worktree === undefined ? undefined : explicitTarget(parent_worktree, "parent worktree");
       const flags: string[] = [];
-      if (display_name !== undefined) {
-        if (display_name.startsWith("-")) flags.push(`--display-name=${display_name}`);
-        else flags.push("--display-name", display_name);
-      }
+      if (display_name !== undefined) flags.push(...orcaTextFlag("--display-name", display_name));
       if (status !== undefined) flags.push("--workspace-status", status);
       if (unread !== undefined) flags.push(unread ? "--unread" : "--read");
       if (no_parent) flags.push("--no-parent");

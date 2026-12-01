@@ -2,11 +2,11 @@ import { basename } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { stringify } from "yaml";
 import { getBridgeConfig } from "./config.js";
-import { capture, classify, lastLine, tmuxSessions } from "./adapters/_lib.js";
+import { capturePane, classify, lastLine, tmuxAtSocket, tmuxSessions } from "./adapters/_lib.js";
 import type { AdapterContext } from "./adapters/_types.js";
 import {
   agentForTerminal, defaultOrcaEnvironment, environmentArgs, listOrcaAgents, listOrcaTerminals, listOrcaWorktrees,
-  orcaSessionId, orcaStatus, readOrcaChat, readOrcaTerminal,
+  orcaSessionId, orcaStatus, readOrcaChat, readOrcaTerminal, type OrcaHostScope,
 } from "./adapters/_orca-live.js";
 import { execOrca, explicitTarget, resolveRepo } from "./adapters/_orca-targets.js";
 import { pruneTasks, readTasks } from "./task-registry.js";
@@ -17,9 +17,20 @@ function normalize(value: string): string {
 }
 
 function taskKey(session: TaskLocation): string {
-  if (session.transport === "tmux") return JSON.stringify([session.transport, session.session, session.created]);
+  if (session.transport === "tmux") {
+    return JSON.stringify(session.socket && session.created
+      ? [session.transport, session.socket, session.created]
+      : [session.transport, session.session, session.created]);
+  }
   const handle = session.transport === "orca" ? session.terminal : orcaSessionId(session.sessionId);
   return JSON.stringify([session.transport, session.environment ?? defaultOrcaEnvironment(), handle]);
+}
+
+function confirmsAbsence(inventory?: { truncated?: boolean; hostScope?: OrcaHostScope }, hostId?: string | null): boolean {
+  const scope = inventory?.hostScope;
+  if (!scope || inventory.truncated !== false) return false;
+  if (hostId) return scope.hostIds.includes(hostId) && !scope.omittedHostIds.includes(hostId);
+  return scope.hostIds.length > 0 && scope.omittedHostIds.length === 0;
 }
 
 async function orcaInventory(ctx: AdapterContext, environment?: string) {
@@ -52,7 +63,7 @@ interface TaskStatus {
 }
 
 function taskObserver(ctx: AdapterContext) {
-  let tmux: ReturnType<typeof tmuxSessions> | undefined;
+  const tmuxInventories = new Map<string | undefined, ReturnType<typeof tmuxSessions>>();
   const inventories = new Map<string | undefined, ReturnType<typeof orcaInventory>>();
   const observations = new Map<string, Promise<TaskStatus>>();
   const unreadWorktrees = new Map<string, Promise<boolean>>();
@@ -81,14 +92,19 @@ function taskObserver(ctx: AdapterContext) {
   async function inspect(task: TaskInput, lines?: number): Promise<TaskStatus> {
     const location = task.session;
     if (location.transport === "tmux") {
-      tmux ??= tmuxSessions(ctx.exec, undefined, true);
-      const sessions = await tmux.catch(() => undefined);
+      const exec = tmuxAtSocket(ctx.exec, location.socket);
+      const active = tmuxInventories.get(location.socket) ?? tmuxSessions(exec, undefined, true);
+      tmuxInventories.set(location.socket, active);
+      const sessions = await active.catch(() => undefined);
       if (!sessions) return { state: "unknown", status: "unavailable" };
-      const session = sessions.find(({ name, created }) =>
-        name === location.session && (!location.created || created === location.created),
-      );
-      if (!session) return { state: "gone", status: "gone", gone: true };
-      const text = await capture(ctx.exec, session.name, lines ?? 20, true).catch(() => undefined);
+      const matches = sessions.filter(({ name, created }) => {
+        if (location.socket && location.created) return created === location.created;
+        return name === location.session && (!location.created || created === location.created || created?.endsWith(`:${location.created}`));
+      });
+      if (!matches.length && location.socket && location.created) return { state: "gone", status: "gone", gone: true };
+      const [session] = matches;
+      if (matches.length !== 1 || !session?.pane) return { state: "unknown", status: "unavailable" };
+      const text = await capturePane(exec, session.pane, lines ?? 20).catch(() => undefined);
       if (text === undefined) return { state: "unknown", status: "unavailable" };
       const output = cleanOutput(text, lines ?? 20);
       const state = classify(output.join("\n"), session.alive);
@@ -97,10 +113,13 @@ function taskObserver(ctx: AdapterContext) {
 
     const env = location.environment ?? defaultOrcaEnvironment();
     const current = await inventory(env);
+    const hostId = current.worktrees?.worktrees.find(({ id }) => id === location.worktreeId)?.hostId;
     const agents = current.agents?.agents ?? [];
     if (location.transport === "orca-chat") {
       const agent = agents.find(({ orcaSessionId: id }) => id && orcaSessionId(id) === orcaSessionId(location.sessionId));
-      if (!agent && current.agents && !current.agents.truncated) return { state: "gone", status: "gone", gone: true };
+      if (!agent && location.environment && confirmsAbsence(current.agents, hostId)) {
+        return { state: "gone", status: "gone", gone: true };
+      }
       const transcript = lines ? await readOrcaChat(ctx, location.sessionId, lines, env) : undefined;
       const state = agent?.state || transcript?.state || "unknown";
       const unread = await isUnread(current, agent?.worktreeId ?? location.worktreeId, env);
@@ -108,8 +127,16 @@ function taskObserver(ctx: AdapterContext) {
       return { state, status: orcaStatus(state, unread || agent?.isUnread), title: agent?.title ?? undefined, output };
     }
 
-    const terminal = current.terminals?.terminals.find(({ handle }) => handle === location.terminal);
-    if (!terminal && current.terminals && !current.terminals.truncated) return { state: "gone", status: "gone", gone: true };
+    const matches = current.terminals?.terminals.filter(({ handle }) => handle === location.terminal) ?? [];
+    const [terminal] = matches;
+    const wrongWorktree = location.worktreeId && terminal?.worktreeId && location.worktreeId !== terminal.worktreeId;
+    if (matches.length > 1 || wrongWorktree) {
+      if (lines) throw new Error(wrongWorktree ? "Orca reported the terminal in a different worktree." : "Orca reported an ambiguous terminal handle.");
+      return { state: "unknown", status: "unavailable" };
+    }
+    if (!terminal && location.environment && confirmsAbsence(current.terminals, hostId)) {
+      return { state: "gone", status: "gone", gone: true };
+    }
     const possible = terminal ? [] : agents.filter(({ terminalHandle, worktreeId }) =>
       terminalHandle === location.terminal && (!location.worktreeId || location.worktreeId === worktreeId),
     );
@@ -128,7 +155,8 @@ function taskObserver(ctx: AdapterContext) {
     inventory,
     inspect,
     status(task: TaskEntry) {
-      const key = taskKey(task.session);
+      const location = task.session;
+      const key = JSON.stringify([taskKey(location), location.transport === "tmux" ? undefined : location.worktreeId]);
       if (!observations.has(key)) observations.set(key, inspect(task));
       return observations.get(key)!;
     },
@@ -148,21 +176,36 @@ export async function listVoiceTasks(ctx: AdapterContext): Promise<string> {
   return stringify(await currentTasks(taskObserver(ctx)));
 }
 
-function oneSession<T extends TaskInput>(entries: T[], query: string): T | undefined {
+function oneSession<T extends TaskInput>(entries: T[], query: string, selector: (task: T) => string): T | undefined {
   const distinct = new Map(entries.map((task) => [taskKey(task.session), task]));
   if (distinct.size > 1) {
-    const choices = [...distinct.values()].map((task) => {
-      const id = "id" in task ? ` (${task.id})` : ` (${task.worktreePath})`;
-      return `${task.name}${id}`;
-    });
+    const choices = [...distinct.values()].map((task) => `${task.name} (${selector(task)})`);
     throw new Error(`Multiple sessions match "${query}". Choose ${choices.join(", ")}.`);
   }
   return distinct.values().next().value;
 }
 
-async function findInOrca(ctx: AdapterContext, query: string, observer: ReturnType<typeof taskObserver>): Promise<TaskInput> {
-  const repo = await resolveRepo(ctx, query);
+function latestMatchingTasks(entries: TaskEntry[], query: string): TaskEntry[] {
+  const matched = new Set<string>();
+  const latest = new Map<string, TaskEntry>();
+  for (const task of entries) {
+    const key = taskKey(task.session);
+    const { name, project, worktreePath } = task;
+    if ([name, project, basename(project), worktreePath].some((value) => normalize(value) === query)) matched.add(key);
+    const previous = latest.get(key);
+    if (!previous || Date.parse(task.startedAt) >= Date.parse(previous.startedAt)) latest.set(key, task);
+  }
+  return [...matched].map((key) => latest.get(key)!);
+}
+
+type OrcaTask = TaskInput & { session: Exclude<TaskLocation, { transport: "tmux" }> };
+
+async function findInOrca(
+  ctx: AdapterContext, query: string, observer: ReturnType<typeof taskObserver>, selection: RegExpExecArray | null,
+): Promise<OrcaTask> {
   const environment = defaultOrcaEnvironment();
+  const projectSelector = selection ? `id:${decodeURIComponent(selection[2])}` : query;
+  const repo = await resolveRepo(ctx, projectSelector, true, environmentArgs(environment));
   const { agents, terminals, worktrees } = await observer.inventory(environment);
   if (!agents && !terminals) throw new Error("Orca did not return agents or terminals for the project.");
   if (agents?.truncated || terminals?.truncated || worktrees?.truncated) {
@@ -173,13 +216,13 @@ async function findInOrca(ctx: AdapterContext, query: string, observer: ReturnTy
     worktrees?.worktrees.some((tree) => tree.id === id && tree.repoId === repo.id));
   const pathFor = (id?: string | null) => worktrees?.worktrees.find((tree) => tree.id === id)?.path
     ?? (id?.includes("::") ? id.slice(id.indexOf("::") + 2) : repo.path);
-  const candidates: TaskInput[] = [];
-  const unassigned: TaskInput[] = [];
+  const candidates: OrcaTask[] = [];
+  const unassigned: OrcaTask[] = [];
   for (const terminal of terminals?.terminals ?? []) {
     if (!owns(terminal.worktreeId) || terminal.orphaned) continue;
     const agent = agentForTerminal(agents?.agents ?? [], terminal);
     const profile = agent?.agent ?? terminal.agentIdentity;
-    const entry: TaskInput = {
+    const entry: OrcaTask = {
       app: "orca", project, name: agent?.title || terminal.title || basename(pathFor(terminal.worktreeId)),
       worktreePath: terminal.worktreePath || pathFor(terminal.worktreeId), agent: profile || "unknown", prompt: "",
       session: { transport: "orca", terminal: terminal.handle, environment, worktreeId: terminal.worktreeId },
@@ -190,7 +233,7 @@ async function findInOrca(ctx: AdapterContext, query: string, observer: ReturnTy
     if (!owns(agent.worktreeId)) continue;
     const worktreePath = pathFor(agent.worktreeId);
     const worktreeId = agent.worktreeId ?? undefined;
-    let session: TaskLocation;
+    let session: OrcaTask["session"];
     if ((agent.kind === "chat" || agent.kind === "structured") && agent.orcaSessionId) {
       session = { transport: "orca-chat", sessionId: agent.orcaSessionId, environment, worktreeId };
     } else if (!terminals && agent.terminalHandle) {
@@ -203,7 +246,14 @@ async function findInOrca(ctx: AdapterContext, query: string, observer: ReturnTy
       agent: agent.agent || "unknown", prompt: "", session,
     });
   }
-  const task = oneSession(candidates.length ? candidates : unassigned, query);
+  const selector = ({ session }: OrcaTask) => {
+    const type = session.transport === "orca" ? "orca-terminal" : "orca-chat";
+    const handle = session.transport === "orca" ? session.terminal : orcaSessionId(session.sessionId);
+    return `${type}:${encodeURIComponent(repo.id)}:${encodeURIComponent(handle)}`;
+  };
+  const task = selection
+    ? [...candidates, ...unassigned].find((entry) => selector(entry) === query)
+    : oneSession(candidates.length ? candidates : unassigned, query, selector);
   if (!task) throw new Error(`No live session found for "${query}".`);
   return task;
 }
@@ -217,10 +267,9 @@ export async function checkIn(ctx: AdapterContext, target: unknown, requestedLin
   const entries = await currentTasks(observer);
   const q = normalize(query);
   const direct = entries.find(({ id }) => normalize(id) === q);
-  const matches = entries.filter(({ name, project, worktreePath }) =>
-    normalize(name) === q || normalize(project) === q || normalize(basename(project)) === q || normalize(worktreePath) === q,
-  );
-  const task = direct ?? oneSession(matches, query) ?? await findInOrca(ctx, query, observer);
+  const selection = /^(orca-terminal|orca-chat):([^:]+):([^:]+)$/.exec(query);
+  const task = direct ?? (selection ? undefined : oneSession(latestMatchingTasks(entries, q), query, ({ id }) => id))
+    ?? await findInOrca(ctx, query, observer, selection);
   const status = await observer.inspect(task, requestedLines);
   if (status.gone) throw new Error(`The session for "${task.name}" is gone.`);
   const { output, ...metadata } = status;

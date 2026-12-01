@@ -19,6 +19,7 @@ export interface TmuxSession {
   alive: boolean;
   path: string | undefined;
   created?: string;
+  pane?: string;
 }
 
 export type TmuxSessionStatus = "exited" | "waiting on you" | "running";
@@ -40,6 +41,7 @@ const taskLocationSchema = z.discriminatedUnion("transport", [
     transport: z.literal("tmux"),
     session: z.string(),
     created: z.string().optional(),
+    socket: z.string().min(1).optional(),
   }),
 ]);
 

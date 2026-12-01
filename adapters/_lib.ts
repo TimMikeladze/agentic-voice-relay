@@ -41,11 +41,16 @@ export function lastLine(paneText: string) {
   return (lines.pop() || "").slice(0, 140);
 }
 
-const TMUX_IDENTITY = "#{session_created}:#{session_id}";
+const TMUX_IDENTITY = "#{pid}:#{session_created}:#{session_id}";
 
-export async function tmuxSessions(exec: Exec, tool?: string, strict = false): Promise<TmuxSession[]> {
+export function tmuxAtSocket(exec: Exec, socket?: string): Exec {
+  return socket ? (bin, args, options) =>
+    exec(bin, bin === "tmux" ? ["-S", socket, ...args] : args, options) : exec;
+}
+
+export async function tmuxSessions(exec: Exec, tool?: string, strict = false): Promise<(TmuxSession & { pane: string })[]> {
   const r = await exec("tmux", [
-    "list-sessions", "-F", `#{session_name}|ab|#{pane_dead}|ab|#{pane_current_path}|ab|${TMUX_IDENTITY}`,
+    "list-sessions", "-F", `#{session_name}\t#{pane_dead}\t${TMUX_IDENTITY}\t#{pane_id}`,
   ]);
   if (!r.ok) {
     if (strict && !/no server running|error connecting to .*\(No such file or directory\)/i.test(r.stderr)) {
@@ -53,41 +58,67 @@ export async function tmuxSessions(exec: Exec, tool?: string, strict = false): P
     }
     return [];
   }
-  return r.stdout.trim().split("\n").filter(Boolean).map((line) => {
-    const [name, dead, path, created] = line.split("|ab|");
-    return { name, alive: dead !== "1", path, created };
-  }).filter((session) => session.name.startsWith(PREFIX + (tool ? tool + "-" : "")));
+  const sessions: (TmuxSession & { pane: string })[] = [];
+  const prefix = PREFIX + (tool ? tool + "-" : "");
+  for (const line of r.stdout.trimEnd().split("\n").filter(Boolean)) {
+    const [name, dead, created, pane, ...extra] = line.split("\t");
+    if (!name || !/^[01]$/.test(dead) || !/^\d+:\d+:\$\d+$/.test(created) || !/^%\d+$/.test(pane) || extra.length) {
+      if (strict) throw new Error("tmux returned an incomplete session inventory.");
+      continue;
+    }
+    if ((strict && !tool) || name.startsWith(prefix)) sessions.push({ name, alive: dead !== "1", path: undefined, created, pane });
+  }
+  return sessions;
 }
 
-export async function capture(exec: Exec, session: string, lines = 40, exact = false) {
-  const target = exact ? `=${session}:` : session;
+async function captureTarget(exec: Exec, target: string, lines: number) {
   const r = await exec("tmux", ["capture-pane", "-p", "-J", "-t", target, "-S", `-${lines}`]);
-  if (!r.ok) throw new Error(`No tmux session ${session}`);
+  if (!r.ok) throw new Error(`Could not capture tmux target "${target}": ${r.stderr.trim() || r.code}`);
   return r.stdout;
+}
+
+export function capture(exec: Exec, session: string, lines = 40, exact = false) {
+  return captureTarget(exec, exact ? `=${session}:` : session, lines);
+}
+
+export function capturePane(exec: Exec, pane: string, lines = 40) {
+  return captureTarget(exec, pane, lines);
 }
 
 export async function statusLines(exec: Exec, tool?: string) {
   const sessions = await tmuxSessions(exec, tool);
   if (!sessions.length) return `No ${tool ? tool + " " : ""}sessions running.`;
   const out = [];
-  for (const s of sessions) {
-    const text = await capture(exec, s.name, 40).catch(() => "");
-    const project = s.path ? s.path.split("/").pop() : "";
-    out.push(`${s.name.slice(PREFIX.length)} (${project}) — ${classify(text, s.alive)} — ${lastLine(text)}`);
+  for (const session of sessions) {
+    const [text, location] = await Promise.all([
+      capturePane(exec, session.pane, 40).catch(() => ""),
+      exec("tmux", ["display-message", "-p", "-t", session.pane, "#{pane_current_path}"]),
+    ]);
+    const project = location.ok ? location.stdout.trimEnd().split("/").at(-1) : "";
+    out.push(`${session.name.slice(PREFIX.length)} (${project}) — ${classify(text, session.alive)} — ${lastLine(text)}`);
   }
   return out.join("\n");
 }
 
-// Resolve a short name ("sample-app", "claude-sample-app") to a full session name.
+// Resolve an exact full name or a unique short name.
 export async function findSession(exec: Exec, tool: string | undefined, name: string) {
+  const query = name.trim();
+  if (!query) throw new Error("An explicit tmux session name is required.");
   const sessions = await tmuxSessions(exec, tool);
-  const want = name.startsWith(PREFIX) ? name : null;
-  const hit = sessions.find((s) => s.name === want)
-    || sessions.find((s) => s.name === `${PREFIX}${name}`)
-    || sessions.find((s) => s.name === `${PREFIX}${tool}-${name}`)
-    || sessions.find((s) => s.name.includes(name));
-  if (!hit) throw new Error(`No session matching "${name}". Running: ${sessions.map((s) => s.name).join(", ") || "none"}`);
-  return hit.name;
+  const exact = sessions.find((session) => session.name === query) ??
+    sessions.find((session) => session.name === `${PREFIX}${query}`);
+  if (exact) return exact.name;
+  const matches = sessions.filter((session) => session.name.includes(query));
+  if (matches.length === 1) return matches[0].name;
+  if (matches.length > 1) {
+    throw new Error(`Ambiguous tmux session "${query}". Choose ${matches.map(({ name }) => name).join(", ")}.`);
+  }
+  throw new Error(`No session matching "${query}". Running: ${sessions.map((s) => s.name).join(", ") || "none"}`);
+}
+
+// tmux parses a terminal semicolon as its command separator even in an argv array.
+function literalTmuxArg(value: string) {
+  return value.endsWith(";") ? value.slice(0, -1) + "\\;" : value;
 }
 
 interface TmuxLaunch {
@@ -101,20 +132,29 @@ export async function startInTmux(exec: Exec, { tool, name, dir, command }: Tmux
   const session = `${PREFIX}${tool}-${slug(name, 30)}`;
   const exists = await exec("tmux", ["has-session", "-t", `=${session}`]);
   if (exists.ok) throw new Error(`Session ${session} already exists. Use send, or pick another name.`);
-  // Multiple args after the options run the command directly (no shell), so prompts can't inject.
-  const r = await exec("tmux", ["new-session", "-d", "-P", "-F", TMUX_IDENTITY, "-s", session, "-x", "200", "-y", "50", "-c", dir, ...command]);
+  // tmux sends a single argument through the user's shell. Use a fixed exec wrapper for that case.
+  const argv = command.length === 1 ? ["/bin/sh", "-c", 'exec "$1"', "agent-bridge", command[0]] : command;
+  const r = await exec("tmux", [
+    "new-session", "-d", "-P", "-F", `${TMUX_IDENTITY}\n#{socket_path}`,
+    "-s", session, "-x", "200", "-y", "50", "-c", literalTmuxArg(dir), "--", ...argv.map(literalTmuxArg),
+  ]);
   if (!r.ok) throw new Error(`tmux failed: ${r.stderr || r.stdout}`);
-  await exec("tmux", ["set-option", "-t", session, "remain-on-exit", "on"]);
+  await exec("tmux", ["set-option", "-t", `=${session}`, "remain-on-exit", "on"]);
+  const [created, ...socketLines] = r.stdout.replace(/\n$/, "").split("\n");
   return {
     session,
-    created: r.stdout.trim() || undefined,
+    created: created || undefined,
+    socket: socketLines.join("\n") || undefined,
     text: `Started ${session} in ${dir}. Attach with: tmux attach -t ${session}`,
   };
 }
 
 export async function sendText(exec: Exec, session: string, text: string) {
   // -l sends the text literally; a separate Enter submits it.
-  const r = await exec("tmux", ["send-keys", "-t", session, "-l", text, ";", "send-keys", "-t", session, "Enter"]);
+  const target = `=${session}:`;
+  const r = await exec("tmux", [
+    "send-keys", "-t", target, "-l", "--", literalTmuxArg(text), ";", "send-keys", "-t", target, "Enter",
+  ]);
   if (!r.ok) throw new Error(r.stderr || "send failed");
   return `Sent to ${session}.`;
 }
@@ -152,7 +192,7 @@ export function terminalAgentActions({ tool, label, bin, launch }: TerminalAgent
         });
         return trackTask({
           app: tool, project: a.project, worktreePath, name, agent: bin, prompt: a.prompt,
-          session: { transport: "tmux", session: started.session, created: started.created },
+          session: { transport: "tmux", session: started.session, created: started.created, socket: started.socket },
         }, started.text);
       },
     },
@@ -161,7 +201,7 @@ export function terminalAgentActions({ tool, label, bin, launch }: TerminalAgent
       description: `Show the last lines of a ${label} session's screen, e.g. to see what it's asking.`,
       params: { session: { type: "string", description: "Session or project name." }, lines: { type: "integer", description: "Default 30." } },
       required: ["session"],
-      run: async (ctx, a: { session: string; lines?: number }) => capture(ctx.exec, await findSession(ctx.exec, tool, a.session), a.lines || 30),
+      run: async (ctx, a: { session: string; lines?: number }) => capture(ctx.exec, await findSession(ctx.exec, tool, a.session), a.lines || 30, true),
     },
     send: {
       description: `Type a message into a running ${label} session and press Enter (follow-ups, or answering its prompt after the user said so).`,
@@ -176,7 +216,8 @@ export function terminalAgentActions({ tool, label, bin, launch }: TerminalAgent
       required: ["session"],
       run: async (ctx, a: { session: string }) => {
         const s = await findSession(ctx.exec, tool, a.session);
-        await ctx.exec("tmux", ["kill-session", "-t", s]);
+        const result = await ctx.exec("tmux", ["kill-session", "-t", `=${s}`]);
+        if (!result.ok) throw new Error(result.stderr.trim() || `Could not stop tmux session "${s}".`);
         return `Stopped ${s}.`;
       },
     },

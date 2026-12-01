@@ -44,3 +44,9 @@ Refuse missing or ambiguous targets before side effects. Use Orca's exact repo, 
 
 - Update the README with installation, configuration, commands, and examples. Document how to author and test a pluggable adapter, including typed task recording.
 - Run all tests after integrating the feature. Commit locally to main in sensible commits. Leave remote branches untouched.
+
+## Review fixes
+
+- Validate MCP request envelopes and tool arguments before dispatch. Ignore notifications without invoking a tool, return protocol errors for malformed calls, and preserve the connection for subsequent requests. Verify CLI failures are reported as tool errors and duplicate adapter registrations are refused. Validate the existing Claude Desktop registration before migrating or writing it.
+- Verify literal tmux arguments, unique session selection, and stable registry lookups when pane paths contain separators. Persist the tmux socket and inspect the recorded pane to distinguish unavailable sessions from confirmed removals.
+- Check the installed Orca CLI's wait, launch, and send receipts. Retain registry rows when inventory omits an execution host. Make ambiguities in fresh Orca check-ins resolvable with explicit scoped session selectors. Keep Bun-specific APIs confined to the test runner import.

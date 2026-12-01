@@ -20,17 +20,23 @@ const agentSchema = z.object({
 const worktreeSchema = z.object({
   id: z.string(),
   repoId: z.string().optional(),
+  hostId: z.string().nullish(),
   path: z.string().optional(),
   displayName: z.string().nullish(),
   branch: z.string().nullish(),
   isUnread: z.boolean().optional(),
 });
 
-const agentListSchema = z.object({ agents: z.array(agentSchema), truncated: z.boolean().optional() });
+const hostScopeSchema = z.object({ hostIds: z.array(z.string()), omittedHostIds: z.array(z.string()) });
+const agentListSchema = z.object({
+  agents: z.array(agentSchema), truncated: z.boolean().optional(), hostScope: hostScopeSchema.optional(),
+});
+const terminalInventorySchema = terminalListSchema.extend({ hostScope: hostScopeSchema.optional() });
 const worktreeListSchema = z.object({ worktrees: z.array(worktreeSchema), truncated: z.boolean().optional() });
 
 export type OrcaAgent = z.infer<typeof agentSchema>;
 export type OrcaTerminal = z.infer<typeof terminalSchema>;
+export type OrcaHostScope = z.infer<typeof hostScopeSchema>;
 
 export function environmentArgs(environment?: string): string[] {
   return environment ? ["--environment", environment] : [];
@@ -53,7 +59,7 @@ export async function listOrcaWorktrees(ctx: AdapterContext, environment?: strin
 
 export async function listOrcaTerminals(ctx: AdapterContext, environment?: string) {
   const { result } = await execOrca(ctx, ["terminal", "list", ...environmentArgs(environment), "--limit", "10000"]);
-  return terminalListSchema.parse(result);
+  return terminalInventorySchema.parse(result);
 }
 
 export function agentForTerminal(agents: OrcaAgent[], terminal: OrcaTerminal): OrcaAgent | undefined {
@@ -85,6 +91,7 @@ export async function readOrcaTerminal(ctx: AdapterContext, terminal: string, li
 }
 
 const transcriptSchema = z.object({
+  orcaSessionId: z.string().min(1),
   state: z.string().optional(),
   entries: z.array(z.object({
     text: z.string().nullish(),
@@ -94,9 +101,12 @@ const transcriptSchema = z.object({
 });
 
 export async function readOrcaChat(ctx: AdapterContext, session: string, lines: number, environment?: string) {
+  const id = orcaSessionId(session);
   const { result } = await execOrca(ctx, [
-    "agent", "read", ...environmentArgs(environment), `orca_session_id:${orcaSessionId(session)}`,
+    "agent", "read", ...environmentArgs(environment), `orca_session_id:${id}`,
     "--limit", String(Math.min(lines, 100)),
   ]);
-  return transcriptSchema.parse(result);
+  const transcript = transcriptSchema.parse(result);
+  if (orcaSessionId(transcript.orcaSessionId) !== id) throw new Error("Orca returned a transcript for a different chat.");
+  return transcript;
 }

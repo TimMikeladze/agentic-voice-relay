@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parse } from "yaml";
 import { call, executableFixture, listTools } from "./bridge-client.js";
 
 let directory: string;
@@ -12,7 +13,7 @@ const exact = ["--environment", "local", "--terminal", terminal];
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "agent-bridge-orca-operations-"));
-  env = { ORCA_BIN: executableFixture("orca-operations", directory), BRIDGE_TEST_OPERATIONS_DIR: directory };
+  env = { ORCA_BIN: executableFixture("orca-operations", directory), BRIDGE_TEST_OPERATIONS_DIR: directory, XDG_STATE_HOME: directory };
 });
 
 afterEach(() => rmSync(directory, { recursive: true, force: true }));
@@ -50,6 +51,11 @@ test("times out an unfinished shell command without sending it again", async () 
 test("reads completed output when the final Orca wait slice times out", async () => {
   env.BRIDGE_TEST_OPERATIONS_MODE = "finish-at-deadline";
   expect(await call("orca_run", { worktree, terminal, command: "printf done", timeout_ms: 350 }, env)).toBe("done");
+});
+
+test("handles Orca hosts that report a wait expiry as a timeout error", async () => {
+  env.BRIDGE_TEST_OPERATIONS_MODE = "legacy-timeout";
+  expect(await call("orca_run", { worktree, terminal, command: "printf done" }, env)).toBe("done");
 });
 
 test("propagates an Orca wait failure and keeps command delivery single-shot", async () => {
@@ -94,6 +100,12 @@ test("refuses implicit targets, ambiguous worktrees, and terminals outside the w
   expect(invocations().map(([group, action]) => `${group} ${action}`)).toEqual(["worktree show", "worktree show", "terminal list"]);
 });
 
+test("refuses a scoped terminal row that identifies a different worktree", async () => {
+  env.BRIDGE_TEST_OPERATIONS_MODE = "wrong-membership";
+  expect(await call("orca_stop_agent", { worktree, terminal: "term_agent", confirmed: true }, env)).toMatch(/different worktree/i);
+  expect(invocations().map(([group, action]) => `${group} ${action}`)).toEqual(["worktree show", "terminal list"]);
+});
+
 test("sets worktree metadata and resolves the parent in its own environment", async () => {
   await call("orca_worktree_set", { worktree, display_name: "Runner", status: "in-review", unread: false, parent_worktree: "name:parent" }, env);
   expect(invocations()).toEqual([
@@ -116,4 +128,62 @@ test("refuses empty or conflicting metadata updates before changing anything", a
   expect(await call("orca_worktree_set", { worktree }, env)).toMatch(/at least one metadata field/i);
   expect(await call("orca_worktree_set", { worktree, no_parent: true, parent_worktree: "name:parent" }, env)).toMatch(/parent_worktree.*no_parent/i);
   expect(invocations()).toEqual([]);
+});
+
+test("preserves flag-like prompt, follow-up, title, and command values", async () => {
+  const prompt = "--help\nKeep the full input.";
+  const launch = JSON.parse(await call("orca_launch_agent", { worktree, prompt, agent: "example-agent" }, env));
+  const start = JSON.parse(await call("orca_start_task", { project: "Runner Project", prompt, agent: "example-agent" }, env));
+  const send = parse(await call("orca_send", { worktree, terminal: "term_agent", text: "--interrupt" }, env));
+  const pane = JSON.parse(await call("orca_new_terminal", { worktree, title: "--help", command: "--literal command" }, env));
+  expect(launch.result.received).toBe(prompt);
+  expect(start.result.received).toBe(prompt);
+  expect(send).toMatchObject({ accepted: true, pickedUp: true, receipt: { text: "--interrupt" } });
+  expect(pane.result.terminal).toMatchObject({ title: "--help", command: "--literal command" });
+});
+
+test("returns a refused send receipt and leaves it out of the task registry", async () => {
+  env.BRIDGE_TEST_OPERATIONS_MODE = "refused-send";
+  const result = parse(await call("orca_send", { worktree, terminal: "term_agent", text: "Check tests" }, env));
+  expect(result).toMatchObject({ accepted: false, pickedUp: false, receipt: { send: { refusedReason: "Terminal is closed" } } });
+  expect(existsSync(join(directory, "agent-bridge/tasks.yaml"))).toBe(false);
+});
+
+test.each(["orca_launch_agent", "orca_start_task"])("reports when %s starts an agent with delivery unconfirmed", async (tool) => {
+  env.BRIDGE_TEST_OPERATIONS_MODE = "prompt-unconfirmed";
+  const target = tool === "orca_launch_agent" ? { worktree } : { project: "Runner Project" };
+  const result = await call(tool, { ...target, prompt: "Check tests", agent: "example-agent" }, env);
+  expect(result).toMatch(/agent.*started.*prompt.*unconfirmed/i);
+  expect(result).toContain("term_agent");
+  expect(parse(readFileSync(join(directory, "agent-bridge/tasks.yaml"), "utf8"))).toMatchObject([
+    { app: "orca", prompt: "Check tests", session: { transport: "orca", terminal: "term_agent" } },
+  ]);
+});
+
+test("requires an Orca default when the sole installed agent has no default marker", async () => {
+  env.BRIDGE_TEST_OPERATIONS_MODE = "no-default";
+  expect(await call("orca_start_task", { project: "Runner Project", prompt: "Check tests" }, env)).toContain("Orca did not report a single default");
+  expect(invocations().some(([group, action]) => group === "worktree" && action === "create")).toBe(false);
+});
+
+test("uses a remote project's own installed agent default", async () => {
+  env.BRIDGE_TEST_OPERATIONS_MODE = "remote-default";
+  await call("orca_start_task", { project: "Runner Project", prompt: "Check tests" }, env);
+  expect(invocations().find(([group, action]) => group === "agent" && action === "installed")).toEqual([
+    "agent", "installed", "--environment", "local", "--worktree", "id:repo::/checkout", "--json",
+  ]);
+  expect(invocations().find(([group, action]) => group === "worktree" && action === "create")).toContain("remote-agent");
+});
+
+test("refuses creation when the remote project's default cannot be checked", async () => {
+  env.BRIDGE_TEST_OPERATIONS_MODE = "remote-default-unavailable";
+  expect(await call("orca_start_task", { project: "Runner Project", prompt: "Check tests" }, env))
+    .toMatch(/could not check.*default agent.*Runner Project/i);
+  expect(invocations().map(([group, action]) => `${group} ${action}`)).toEqual(["repo list", "worktree show"]);
+});
+
+test("shows an unread worktree even if it has no agent", async () => {
+  env.BRIDGE_TEST_OPERATIONS_MODE = "unread";
+  expect(await call("orca_status", { worktree }, env)).toMatch(/Runner.*waiting on you/i);
+  expect(await call("orca_status", { project: "Runner Project" }, env)).toMatch(/Runner.*waiting on you/i);
 });

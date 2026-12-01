@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createOrcaWorktree, worktreeMoveAction } from "../adapters/_orca-worktrees.js";
@@ -17,15 +18,15 @@ const repoId = "worktree-test-repo";
 const result = (stdout: string, stderr = "", code = 0): CommandResult => ({ ok: !code, code, timedOut: false, stdout, stderr });
 const orcaReply = (data: unknown) => result(JSON.stringify({ ok: true, result: data }));
 
-const execGit: Exec = async (bin, args, options) => {
-  const proc = Bun.spawn([bin, ...args], {
+const execGit: Exec = (bin, args, options) => new Promise((resolve) => {
+  execFile(bin, args, {
     cwd: options?.cwd,
     env: { ...process.env, ...options?.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
-    stdout: "pipe", stderr: "pipe",
+    encoding: "utf8",
+  }, (error, stdout, stderr) => {
+    resolve(result(stdout, stderr, error ? (typeof error.code === "number" ? error.code : 1) : 0));
   });
-  const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-  return result(stdout, stderr, code);
-};
+});
 
 async function git(...args: string[]) {
   const reply = await execGit("git", ["-C", repoPath, ...args]);
@@ -131,7 +132,7 @@ test("moves one linked Git worktree, keeps its files, and checks the new Orca ad
 
   expect(worktreeMoveAction.needsApproval).toBe(true);
   expect(response.result).toMatchObject({ previousPath: source, worktree: { id: worktreeId(dest), path: dest } });
-  expect(await Bun.file(join(dest, "untracked.txt")).text()).toBe("keep this");
+  expect(await readFile(join(dest, "untracked.txt"), "utf8")).toBe("keep this");
   expect((await git("worktree", "list", "--porcelain")).includes(`worktree ${source}`)).toBe(false);
   expect(cliCalls.at(-1)).toContain(`id:${worktreeId(dest)}`);
 });
@@ -158,8 +159,9 @@ test("rejects a Git move receipt for a destination taken by another checkout dur
     return exec(bin, args, options);
   };
 
-  await expect(move(`id:${worktreeId(source)}`, dest)).rejects.toThrow(/did not register the selected worktree/);
-  expect(await git("worktree", "list", "--porcelain")).toContain(`worktree ${join(dest, "source")}`);
+  const nested = join(dest, "source");
+  await expect(move(`id:${worktreeId(source)}`, dest)).rejects.toThrow(`Git moved ${source} to ${nested}`);
+  expect(await git("worktree", "list", "--porcelain")).toContain(`worktree ${nested}`);
 });
 
 test("refuses to move the primary checkout or a worktree with a live terminal", async () => {
