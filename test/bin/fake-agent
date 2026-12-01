@@ -1,0 +1,8 @@
+#!/bin/bash
+# Fake interactive agent: prints its prompt, asks for approval, echoes replies.
+# In print mode (-p) answers once as JSON; `exec` mode prints a final line.
+if [ "$1" = "-p" ]; then echo "{\"result\":\"answer to: $2 (cwd $(basename "$PWD"))\"}"; exit 0; fi
+if [ "$1" = "exec" ]; then echo "progress..." >&2; echo "final: ${@: -1}"; exit 0; fi
+echo "Task: $1"
+echo "Do you want to proceed? (y/n)"
+while read -r line; do echo "got: $line"; for i in 1 2 3 4 5 6 7 8; do echo "step $i"; done; echo "working on it"; done
