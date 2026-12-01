@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -59,6 +59,29 @@ test("migrates bridge settings to YAML and preserves the rest of Claude's regist
     expect(parse(updated)).toEqual({
       defaultAgent: "codex", projectsRoot: "/projects", binaries: { orca },
     });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("rejects a malformed desktop registration before writing files", () => {
+  const home = mkdtempSync(join(tmpdir(), "ab-install-invalid-"));
+  try {
+    const directory = join(home, "Library", "Application Support", "Claude");
+    mkdirSync(directory, { recursive: true });
+    const config = join(directory, "claude_desktop_config.json");
+    const original = '{"mcpServers":[]}';
+    writeFileSync(config, original);
+    const result = spawnSync("node", [join(root, "dist", "install.js")], {
+      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: undefined, AGENT_BRIDGE_CONFIG: undefined },
+      encoding: "utf8",
+      timeout: 4_000,
+    });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("mcpServers");
+    expect(readFileSync(config, "utf8")).toBe(original);
+    expect(readdirSync(directory)).toEqual(["claude_desktop_config.json"]);
+    expect(readdirSync(home)).toEqual(["Library"]);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

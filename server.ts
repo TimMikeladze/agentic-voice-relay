@@ -9,15 +9,16 @@
 
 import { execFile } from "node:child_process";
 import { readdir } from "node:fs/promises";
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { accessSync, constants, statSync } from "node:fs";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { homedir } from "node:os";
 import { createInterface } from "node:readline";
+import * as z from "zod";
 import { getBridgeConfig, resolveBinaryPath } from "./config.js";
 import { checkIn, listVoiceTasks } from "./task-tools.js";
 import { serializeAdapterInventory, type AdapterInventory } from "./state.js";
-import type { Action, Adapter, AdapterContext, CommandOptions, CommandResult, ToolArguments } from "./adapters/_types.js";
+import type { Action, Adapter, AdapterContext, CommandOptions, CommandResult, ParameterSchema, ToolArguments } from "./adapters/_types.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const config = getBridgeConfig();
@@ -31,24 +32,37 @@ const DEFAULT_TIMEOUT_MS = 60000;
 const binCache = new Map<string, string>();
 async function resolveBin(name: string, envVar?: string): Promise<string> {
   const override = envVar && process.env[envVar];
-  if (override?.trim()) return resolveBinaryPath(override, process.cwd());
-  if (Object.hasOwn(config.binaries, name)) return config.binaries[name];
-  const cached = binCache.get(name);
+  const configured = override?.trim() ? resolveBinaryPath(override, process.cwd())
+    : Object.hasOwn(config.binaries, name) ? config.binaries[name] : name;
+  if (configured.includes("/")) return configured;
+  const cached = binCache.get(configured);
   if (cached) return cached;
+
   const home = homedir();
-  const candidates = [
-    `/opt/homebrew/bin/${name}`, `/usr/local/bin/${name}`, `/usr/bin/${name}`,
-    `${home}/.local/bin/${name}`, `${home}/bin/${name}`, `${home}/.${name}/bin/${name}`,
-    `${home}/.bun/bin/${name}`, `${home}/.cargo/bin/${name}`,
-  ];
-  const hit = candidates.find((p) => existsSync(p));
-  if (hit) { binCache.set(name, hit); return hit; }
+  const directories = new Set([
+    ...(process.env.PATH?.split(delimiter) ?? []),
+    "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
+    `${home}/.local/bin`, `${home}/bin`, `${home}/.${configured}/bin`,
+    `${home}/.bun/bin`, `${home}/.cargo/bin`,
+  ]);
+  for (const directory of directories) {
+    const candidate = resolve(directory, configured);
+    try {
+      accessSync(candidate, constants.X_OK);
+      if (!statSync(candidate).isFile()) continue;
+      binCache.set(configured, candidate);
+      return candidate;
+    } catch {
+      // The next directory may contain the executable.
+    }
+  }
+  if (!/^[a-zA-Z0-9_.+][a-zA-Z0-9_.+-]*$/.test(configured)) return configured;
   const shell = process.env.SHELL || "/bin/zsh";
   return new Promise((resolve) => {
-    execFile(shell, ["-lic", `command -v ${name.replace(/[^\w.-]/g, "")}`], { timeout: 10000 }, (err, out) => {
-      const line = String(out || "").trim().split("\n").pop();
-      const found = !err && line && line.startsWith("/") ? line : name;
-      binCache.set(name, found);
+    execFile(shell, ["-lic", `command -v -- ${configured}`], { timeout: 10000 }, (err, out) => {
+      const line = out.trim().split("\n").at(-1);
+      const found = !err && line?.startsWith("/") ? line : configured;
+      binCache.set(configured, found);
       resolve(found);
     });
   });
@@ -85,6 +99,17 @@ const tools = new Map<string, ToolEntry>();
 const bridgeAdapter: Adapter = {
   name: "bridge", label: "Agent Bridge", bin: "",
   actions: {
+    bridge_adapters: {
+      readOnly: true,
+      description: "List the available adapters and their actions as YAML.",
+      run: () => {
+        const list: AdapterInventory = [...new Set([...tools.values()].map((entry) => entry.adapter))].map((adapter) => ({
+          adapter: adapter.name, label: adapter.label, bin: adapter.bin,
+          actions: Object.keys(adapter.actions),
+        }));
+        return serializeAdapterInventory(list);
+      },
+    },
     tasks: {
       readOnly: true,
       description: "List voice-started tasks with the current session state and title.",
@@ -107,12 +132,23 @@ const errorMessage = (error: unknown) => error instanceof Error ? error.message 
 
 async function loadAdapters() {
   const files = (await readdir(ADAPTER_DIR)).filter((f) => !f.startsWith("_") && (f.endsWith(".js") || f.endsWith(".mjs")));
-  for (const f of files) {
+  for (const f of files.sort()) {
     try {
       const { default: adapter } = await import(pathToFileURL(join(ADAPTER_DIR, f)).href) as { default: Adapter };
-      for (const [actionName, action] of Object.entries(adapter.actions)) {
-        tools.set(`${adapter.name}_${actionName}`, { adapter, action });
+      if (!adapter || typeof adapter.name !== "string" || !adapter.name || typeof adapter.bin !== "string" ||
+          (adapter.label !== undefined && typeof adapter.label !== "string")) {
+        throw new Error("Invalid adapter metadata.");
       }
+      const entries = Object.entries(adapter.actions).map(([name, action]) => {
+        if (!name || !action || typeof action.description !== "string" ||
+            (typeof action.run === "function") === (typeof action.args === "function")) {
+          throw new Error(`Invalid action ${name || "<unnamed>"}.`);
+        }
+        return [`${adapter.name}_${name}`, { adapter, action }] as const;
+      });
+      const conflict = entries.find(([name]) => tools.has(name) || Object.hasOwn(bridgeAdapter.actions, name));
+      if (conflict) throw new Error(`Tool ${conflict[0]} is already registered.`);
+      for (const [name, entry] of entries) tools.set(name, entry);
     } catch (e) {
       process.stderr.write(`agent-bridge: failed to load adapter ${f}: ${errorMessage(e)}\n`);
     }
@@ -120,42 +156,68 @@ async function loadAdapters() {
 }
 
 function toolSchema(name: string, { adapter, action }: ToolEntry) {
-  const properties = { ...(action.params || {}) };
+  const properties = propertiesFor(action);
   const required = [...(action.required || [])];
-  if (action.needsApproval) {
-    properties.confirmed = {
-      type: "boolean",
-      description: "Set true only after the user has explicitly approved this exact step.",
-    };
-    required.push("confirmed");
-  }
+  if (action.needsApproval && !required.includes("confirmed")) required.push("confirmed");
   const tag = action.readOnly ? "[read-only] " : action.needsApproval ? "[needs user approval] " : "";
   return {
     name,
     description: `${tag}${adapter.label || adapter.name}: ${action.description}`,
     inputSchema: { type: "object", properties, required, additionalProperties: false },
-    annotations: { readOnlyHint: Boolean(action.readOnly), destructiveHint: Boolean(action.needsApproval) },
+    annotations: {
+      readOnlyHint: Boolean(action.readOnly),
+      ...(action.needsApproval ? { destructiveHint: true } : {}),
+    },
   };
 }
 
-async function callTool(name: string, args: ToolArguments = {}) {
-  if (name === "bridge_adapters") {
-    const list: AdapterInventory = [...new Set([...tools.values()].map((t) => t.adapter))].map((a) => ({
-      adapter: a.name, label: a.label, bin: a.bin,
-      actions: Object.keys(a.actions),
-    }));
-    return serializeAdapterInventory(list);
+function propertiesFor(action: Action): Record<string, ParameterSchema> {
+  const properties = { ...action.params };
+  if (action.needsApproval) {
+    properties.confirmed = {
+      type: "boolean",
+      description: "Set true only after the user has explicitly approved this exact step.",
+    };
   }
-  const entry = Object.hasOwn(bridgeAdapter.actions, name)
-    ? { adapter: bridgeAdapter, action: bridgeAdapter.actions[name] }
-    : tools.get(name);
-  if (!entry) throw new Error(`Unknown tool ${name}`);
-  const { adapter, action } = entry;
+  return properties;
+}
+
+function matchesType(value: unknown, schema: ParameterSchema): boolean {
+  const { items } = schema;
+  switch (schema.type) {
+    case "array":
+      return Array.isArray(value) && (!items || value.every((item) => matchesType(item, items)));
+    case "object":
+      return typeof value === "object" && value !== null && !Array.isArray(value);
+    case "integer":
+      return typeof value === "number" && Number.isSafeInteger(value);
+    case "number":
+      return typeof value === "number" && Number.isFinite(value);
+    case "string":
+    case "boolean":
+      return typeof value === schema.type;
+    case "null":
+      return value === null;
+    default:
+      return true;
+  }
+}
+
+async function callTool({ adapter, action }: ToolEntry, args: ToolArguments) {
+  for (const name of action.required || []) {
+    if (!Object.hasOwn(args, name) || args[name] === "") throw new Error(`Missing required argument: ${name}`);
+  }
+  const properties = propertiesFor(action);
+  for (const [name, value] of Object.entries(args)) {
+    if (!Object.hasOwn(properties, name)) throw new Error(`Unknown argument: ${name}`);
+    const schema = properties[name];
+    if (!matchesType(value, schema)) {
+      const type = schema.type === "array" && schema.items ? `an array of ${schema.items.type}` : schema.type;
+      throw new Error(`Argument ${name} must be ${type}.`);
+    }
+  }
   if (action.needsApproval && args.confirmed !== true) {
     return "Not run: this step needs the user's explicit approval. Ask them, then call again with confirmed: true.";
-  }
-  for (const r of action.required || []) {
-    if (args[r] === undefined || args[r] === "") throw new Error(`Missing required argument: ${r}`);
   }
   if (action.run) {
     // Multi-step actions: the adapter gets exec(binName, argv, opts) -> {ok, code, stdout, stderr}.
@@ -173,40 +235,44 @@ async function callTool(name: string, args: ToolArguments = {}) {
   const res = await run(bin, argv, { cwd, timeoutMs: action.timeoutMs });
   if (!res.ok) {
     const why = res.timedOut ? "timed out" : `exited ${res.code}`;
-    return clip(`Command ${why}: ${adapter.bin} ${argv.join(" ")}\n${res.stderr || res.stdout}`);
+    throw new Error(`Command ${why}: ${adapter.bin}\n${res.stderr || res.stdout}`);
   }
   if (action.format) {
     try { return clip(action.format(res.stdout, args)); }
-    catch (e) { return clip(`(formatter failed: ${errorMessage(e)})\n${res.stdout}`); }
+    catch (e) { throw new Error(`Formatter failed: ${errorMessage(e)}\n${res.stdout}`); }
   }
   return clip(res.stdout || res.stderr || "(no output)");
 }
 
 // ---------- MCP over stdio (newline-delimited JSON-RPC) ----------
-type RequestId = number | string | null;
-
-interface Request {
-  id?: RequestId;
-  method: string;
-  params?: {
-    protocolVersion?: string;
-    name?: string;
-    arguments?: ToolArguments;
-  };
-}
+const requestId = z.union([z.string(), z.number().int()]);
+const objectParams = z.record(z.string(), z.unknown());
+const requestSchema = z.object({
+  jsonrpc: z.literal("2.0"),
+  id: requestId.optional(),
+  method: z.string().min(1),
+  params: objectParams.optional(),
+});
+const toolCallSchema = z.object({
+  name: z.string().min(1),
+  arguments: objectParams.optional(),
+});
+const protocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
+type RequestId = z.infer<typeof requestId>;
 
 const send = (msg: object) => process.stdout.write(JSON.stringify(msg) + "\n");
-const reply = (id: RequestId | undefined, result: object) => send({ jsonrpc: "2.0", id, result });
-const fail = (id: RequestId, code: number, message: string) => send({ jsonrpc: "2.0", id, error: { code, message } });
+const reply = (id: RequestId, result: object) => send({ jsonrpc: "2.0", id, result });
+const fail = (id: RequestId | null, code: number, message: string) => send({ jsonrpc: "2.0", id, error: { code, message } });
 
-async function handle(msg: Request) {
-  const { id, method, params } = msg;
-  const isRequest = id !== undefined && id !== null;
+async function handle({ id, method, params }: z.infer<typeof requestSchema>) {
+  if (id === undefined) return;
   try {
     switch (method) {
-      case "initialize":
+      case "initialize": {
+        const version = params?.protocolVersion;
+        if (version !== undefined && typeof version !== "string") return fail(id, -32602, "Invalid protocolVersion");
         return reply(id, {
-          protocolVersion: params?.protocolVersion || "2025-06-18",
+          protocolVersion: version && protocolVersions.includes(version) ? version : protocolVersions[0],
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "agent-bridge", version: "0.1.0" },
           instructions:
@@ -217,6 +283,7 @@ async function handle(msg: Request) {
             "Use orca_create_worktree, orca_new_terminal, and orca_read_terminal for direct Orca operations. " +
             "Identify the requested project or worktree before calling these tools. Ask the user if the target is unclear.",
         });
+      }
       case "ping":
         return reply(id, {});
       case "tools/list":
@@ -229,15 +296,22 @@ async function handle(msg: Request) {
           ],
         });
       case "tools/call": {
-        const text = await callTool(params?.name || "", params?.arguments || {});
+        const call = toolCallSchema.safeParse(params);
+        if (!call.success) return fail(id, -32602, "Invalid tool call parameters");
+        const { name, arguments: args } = call.data;
+        const entry = Object.hasOwn(bridgeAdapter.actions, name)
+          ? { adapter: bridgeAdapter, action: bridgeAdapter.actions[name] }
+          : tools.get(name);
+        if (!entry) return fail(id, -32602, `Unknown tool: ${name}`);
+        const text = await callTool(entry, args ?? {});
         return reply(id, { content: [{ type: "text", text }] });
       }
       default:
-        if (isRequest) return fail(id, -32601, `Method not found: ${method}`);
+        return fail(id, -32601, `Method not found: ${method}`);
     }
   } catch (e) {
     if (method === "tools/call") return reply(id, { content: [{ type: "text", text: clip(`Error: ${errorMessage(e)}`) }], isError: true });
-    if (isRequest) fail(id, -32603, errorMessage(e));
+    fail(id, -32603, errorMessage(e));
   }
 }
 
@@ -245,7 +319,9 @@ await loadAdapters();
 const rl = createInterface({ input: process.stdin });
 rl.on("line", (line) => {
   if (!line.trim()) return;
-  let msg: Request | Request[];
+  let msg: unknown;
   try { msg = JSON.parse(line); } catch { return fail(null, -32700, "Parse error"); }
-  if (Array.isArray(msg)) msg.forEach(handle); else handle(msg);
+  const parsed = requestSchema.safeParse(msg);
+  if (!parsed.success) return fail(null, -32600, "Invalid Request");
+  void handle(parsed.data);
 });

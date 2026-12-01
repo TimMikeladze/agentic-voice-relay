@@ -1,6 +1,6 @@
 export type ToolArguments = Record<string, unknown>;
 
-interface ParameterSchema {
+export interface ParameterSchema {
   type: string;
   description?: string;
   items?: ParameterSchema;

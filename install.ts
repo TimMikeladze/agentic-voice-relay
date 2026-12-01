@@ -4,19 +4,28 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMap } from "yaml";
+import * as z from "zod";
 import {
   bridgeConfigPath, configFromEnvironment, legacyConfigEnv, readBridgeConfig, resolveConfigPaths,
   type BridgeConfig,
 } from "./config.js";
 
-interface DesktopServer {
-  command: string;
-  args?: string[];
-  env?: Record<string, string>;
-}
+const desktopConfigSchema = z.looseObject({
+  mcpServers: z.record(z.string(), z.unknown()).nullish(),
+});
+const desktopBridgeSchema = z.looseObject({
+  env: z.record(z.string(), z.string()).nullish(),
+}).nullish();
 
-interface DesktopConfig {
-  mcpServers?: Record<string, DesktopServer>;
+function readDesktopConfig(text: string, path: string) {
+  try {
+    const config = desktopConfigSchema.parse(JSON.parse(text || "{}"));
+    const servers = config.mcpServers ??= {};
+    const existing = desktopBridgeSchema.parse(servers["agent-bridge"]);
+    return { config, servers, existing };
+  } catch (error) {
+    throw new Error(`Invalid Claude Desktop config at ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 function findExecutable(name: string): string | undefined {
@@ -112,9 +121,7 @@ function migrateBridgeConfig(path: string, existingEnv: NodeJS.ProcessEnv): Brid
 const server = fileURLToPath(new URL("./server.js", import.meta.url));
 const path = join(homedir(), "Library", "Application Support", "Claude", "claude_desktop_config.json");
 const original = existsSync(path) ? readFileSync(path, "utf8") : "{}\n";
-const config = JSON.parse(original || "{}") as DesktopConfig;
-const servers = config.mcpServers ??= {};
-const existing = servers["agent-bridge"];
+const { config, servers, existing } = readDesktopConfig(original, path);
 const env = { ...existing?.env };
 const yamlPath = bridgeConfigPath(process.env.AGENT_BRIDGE_CONFIG || env.AGENT_BRIDGE_CONFIG);
 const bridge = migrateBridgeConfig(yamlPath, env);
