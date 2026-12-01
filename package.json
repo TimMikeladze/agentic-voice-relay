@@ -9,10 +9,12 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node dist/config-schema.js",
+    "prepare": "tsc -p tsconfig.build.json && node dist/config-schema.js",
     "typecheck": "tsc --noEmit",
     "start": "node dist/server.js",
-    "check-config": "node dist/check-config.js",
-    "install:desktop": "bun run build && node dist/install.js",
+    "setup": "bun run build && node dist/cli.js setup",
+    "install:desktop": "bun run build && node dist/cli.js setup",
+    "check-config": "node dist/cli.js check",
     "test": "bun run build && bun test"
   },
   "devDependencies": {
@@ -23,5 +25,16 @@
   "dependencies": {
     "yaml": "2.9.1",
     "zod": "4.6.7"
-  }
+  },
+  "bin": {
+    "agent-bridge": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "!dist/test",
+    "config.schema.json",
+    "config.example.yaml",
+    "skills",
+    "README.md"
+  ]
 }

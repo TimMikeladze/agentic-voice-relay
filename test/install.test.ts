@@ -28,7 +28,7 @@ test("migrates bridge settings to YAML and preserves the rest of Claude's regist
       AGENT_BRIDGE_CONFIG: undefined, AGENT_BRIDGE_DEFAULT_AGENT: undefined,
       AGENT_BRIDGE_PROJECTS_ROOT: undefined, CLAUDE_BIN: undefined,
     };
-    const install = (environment: NodeJS.ProcessEnv) => execFileSync("node", [join(root, "dist", "install.js")], {
+    const install = (environment: NodeJS.ProcessEnv) => execFileSync("node", [join(root, "dist", "cli.js"), "setup"], {
       encoding: "utf8", env: environment, timeout: 4_000,
     });
     const output = install(env);
@@ -82,7 +82,7 @@ test("rejects a malformed desktop registration before writing files", () => {
     const config = join(directory, "claude_desktop_config.json");
     const original = '{"mcpServers":[]}';
     writeFileSync(config, original);
-    const result = spawnSync("node", [join(root, "dist", "install.js")], {
+    const result = spawnSync("node", [join(root, "dist", "cli.js"), "setup"], {
       env: { ...process.env, HOME: home, XDG_CONFIG_HOME: undefined, AGENT_BRIDGE_CONFIG: undefined },
       encoding: "utf8",
       timeout: 4_000,

@@ -11,19 +11,40 @@ Agent Bridge is a local MCP server for working with coding agents through Claude
 
 ## Install
 
-Use Bun to install dependencies and Node.js 18 or newer to run the server. Install tmux if you use the Claude Code, Codex, or generic terminal adapters. Install Orca's CLI if you want the Orca adapter.
-
 ```bash
-brew install tmux
-bun install --frozen-lockfile
-bun run install:desktop
+npx github:TimMikeladze/agent-bridge
 ```
 
-The installer builds TypeScript, backs up Claude Desktop's registration, migrates any bridge settings from the registration to YAML, and registers the compiled server. Quit and reopen Claude Desktop to load the tools.
+This runs the setup wizard. It needs Node.js 18 or newer and access to the GitHub repo. The wizard:
+
+- Checks for Claude Desktop, tmux, Orca, Claude Code and Codex, and offers to install each missing one with Homebrew. It shows the command and asks before running it. Orca has no installer here, since Homebrew's `orca` cask is an unrelated tool.
+- Copies the bridge to `~/.local/share/agent-bridge/app` so Claude Desktop never runs it from the npx cache.
+- Creates or updates `~/.config/agent-bridge/config.yaml`. It asks which agent Orca should start by default and where your projects live, and offers a starter "standup" voice command.
+- Registers the bridge in `claude_desktop_config.json` after saving a timestamped backup.
+- Links the `agent-bridge` skill into `~/.claude/skills` when Claude Code is set up.
+- Starts the bridge to check it, lists your Orca projects, and offers to restart Claude Desktop.
+
+```bash
+npx github:TimMikeladze/agent-bridge --yes          # accept every default and install missing tools
+npx github:TimMikeladze/agent-bridge --no-install   # never run installers
+npx github:TimMikeladze/agent-bridge check          # start the bridge against your config and report errors
+```
+
+Run it again to update. A second run keeps your config edits and doesn't touch the Desktop registration when nothing changed. Without a terminal (in CI, for example) it asks nothing, installs nothing and doesn't restart Desktop.
+
+From a clone, `bun install` and `bun run setup` run the same wizard, but register the checkout in place, so `bun run build` and a Desktop restart pick up code changes.
+
+### Install with a skill
+
+```bash
+npx skills add TimMikeladze/agent-bridge -g
+```
+
+This installs the `agent-bridge` skill with the [skills CLI](https://skills.sh) for Claude Code, Codex, Cursor and the other agents it supports. Then ask your agent to "set up Agent Bridge". It runs setup, asks you which missing tools to install, and fills in the config. The same skill edits voice commands later and troubleshoots missing tools in Claude Desktop.
 
 ## Configure
 
-Edit `~/.config/agent-bridge/config.yaml`, or `$XDG_CONFIG_HOME/agent-bridge/config.yaml` if set. To register a file in another location, run `AGENT_BRIDGE_CONFIG=/path/to/config.yaml bun run install:desktop`.
+Edit `~/.config/agent-bridge/config.yaml`, or `$XDG_CONFIG_HOME/agent-bridge/config.yaml` if set. To register a file in another location, run setup with `AGENT_BRIDGE_CONFIG=/path/to/config.yaml` set.
 
 All settings are optional. The installer adds a `# yaml-language-server: $schema=...` line pointing at [config.schema.json](config.schema.json), which gives autocomplete and type errors in editors that use the YAML language server (VS Code with the Red Hat YAML extension, Zed). `bun run build` regenerates the schema from the zod schema in `config.ts`. The schema can't express cross-field rules, such as undeclared placeholders or unknown command tools; the server reports those at startup.
 
@@ -80,11 +101,11 @@ commands:
 
 Say "standup" or "fix lint in chattable". `{name}` placeholders in `prompt` and `args` are filled from `params`. Every param is a string and required unless `optional: true`. An arg that is exactly an optional placeholder is dropped when you don't give it, so the tool's own default applies. With both `tool` and `prompt`, the prompt is appended to the tool output.
 
-A command keeps its tool's read-only and approval flags. `confirmed` can't be preset in `args`, so commands on approval-gated tools still need your yes. The server refuses to start on an unknown tool, a missing or unknown arg, a placeholder in a non-string arg, an undeclared placeholder, or a name taken by another tool. Run `bun run check-config` in this folder to see the error, or `bun run check-config path/to/config.yaml` for another file.
+A command keeps its tool's read-only and approval flags. `confirmed` can't be preset in `args`, so commands on approval-gated tools still need your yes. The server refuses to start on an unknown tool, a missing or unknown arg, a placeholder in a non-string arg, an undeclared placeholder, or a name taken by another tool. Run `npx github:TimMikeladze/agent-bridge check` (or `bun run check-config` in a clone) to see the error. Pass a path to check another file.
 
 Config is read at startup. Quit and reopen Claude Desktop after editing it.
 
-Claude Code can make these edits with the `agent-bridge-config` skill in `.claude/skills/`. Ask "add a voice command that…" in this repo. To use it from any folder, link it with `ln -s "$PWD/.claude/skills/agent-bridge-config" ~/.claude/skills/`.
+The `agent-bridge` skill makes these edits for you. Setup links it for Claude Code. Ask "add a voice command that…".
 
 ## Use Orca from Claude
 

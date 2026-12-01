@@ -41,6 +41,10 @@ Refuse missing or ambiguous targets before side effects. Use Orca's exact repo, 
 - Resolve `check_in` by exact ID, task name, or project name. Select the latest entry for one session. Return choices for multiple distinct sessions. Without a registry match, find the project in Orca and use agent and terminal inventory from its worktrees. Use about 60 lines by default and strip ANSI and spinner fragments. Read native chats through the agent transcript if the launch has a chat ID.
 - Test persisted records and concurrent writes, confirmed pruning, project and ID selection, no-registry fallback, ambiguity, and unavailable providers.
 
+## Onboarding
+
+- Ship a `agent-bridge` bin whose default `setup` wizard checks and offers to install tools, installs a stable copy, writes the config, registers Claude Desktop, links the skill, and checks the server. See [onboarding](onboarding.md).
+
 ## Documentation and integration
 
 - Update the README with installation, configuration, commands, and examples. Document how to author and test a pluggable adapter, including typed task recording.

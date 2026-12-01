@@ -88,7 +88,7 @@ test("the example config loads and the generated JSON Schema covers commands", a
 });
 
 test("check-config reports commands or the invalid field", () => {
-  const check = (path: string) => spawnSync("node", [join(root, "dist", "check-config.js"), path], { encoding: "utf8" });
+  const check = (path: string) => spawnSync("node", [join(root, "dist", "cli.js"), "check", path], { encoding: "utf8" });
   const ok = check(join(root, "config.example.yaml"));
   expect(ok.status).toBe(0);
   expect(ok.stdout).toContain("Commands: standup, fix-lint");
