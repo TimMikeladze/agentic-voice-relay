@@ -9,12 +9,14 @@
 # binaries:
 #   orca: /usr/local/bin/orca
 
-# Example of one person's setup. Replace the project selector and paths for yours.
+# Keys are Orca repo names, IDs or paths.
 projects:
-  monorepo:
-    defaultAgent: claude
-    launchCommand: aic
-    worktreeRoot: ~/workspace/AmplifiedIndustries/monorepo-wt-<name>
+  my-app:
+    defaultAgent: codex
+    # Optional - Runs in the worktree with the prompt as one argument
+    launchCommand: my-launcher
+    # <name> is replaced with the task's slug
+    worktreeRoot: ~/workspace/my-app-wt-<name>
 
 # Appended to the bridge's built-in instructions for Claude Desktop.
 instructions: |
