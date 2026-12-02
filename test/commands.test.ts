@@ -29,12 +29,12 @@ const commands = {
     triggers: ["standup", "what's everyone doing"],
     prompt: "Call tasks, then summarize each one in a sentence.",
   },
-  "fix-lint": {
-    description: "Start a lint fix in a project.",
-    triggers: ["fix lint in <project>"],
+  "add-dark-mode": {
+    description: "Start dark mode in a project.",
+    triggers: ["add dark mode in <project>"],
     params: { project: "Orca project name", agent: { description: "Agent ID", optional: true } },
     tool: "orca_start_task",
-    args: { project: "{project}", prompt: "Fix lint in {project}.", agent: "{agent}" },
+    args: { project: "{project}", prompt: "Add dark mode in {project}.", agent: "{agent}" },
   },
   "close-tab": {
     description: "Close a terminal tab.",
@@ -59,21 +59,21 @@ test("appends custom instructions and lists command phrases", async () => {
 test("publishes commands as tools and runs them", async () => {
   const settings = configure({ commands });
   const { tools } = await listTools(settings);
-  const fix = tools.find(({ name }) => name === "fix-lint") as unknown as {
+  const fix = tools.find(({ name }) => name === "add-dark-mode") as unknown as {
     description: string; inputSchema: { required: string[] }; annotations: { readOnlyHint: boolean };
   };
-  expect(fix.description).toContain('Use when the user says "fix lint in <project>".');
+  expect(fix.description).toContain('Use when the user says "add dark mode in <project>".');
   expect(fix.inputSchema.required).toEqual(["project"]);
   expect(fix.annotations.readOnlyHint).toBe(false);
   expect(tools.filter(({ name }) => name === "bridge_adapters")).toHaveLength(1);
 
   expect(await call("standup", {}, settings)).toBe("Call tasks, then summarize each one in a sentence.");
-  const started = JSON.parse(await call("fix-lint", { project: "chattable" }, settings));
+  const started = JSON.parse(await call("add-dark-mode", { project: "chattable" }, settings));
   expect(started.echo).toEqual([
-    "worktree", "create", "--repo", "id:repo-chattable", "--name", "fix-lint-in-chattable",
-    "--no-parent", "--agent", "claude", "--prompt", "Fix lint in chattable.", "--json",
+    "worktree", "create", "--repo", "id:repo-chattable", "--name", "add-dark-mode-in-chattable",
+    "--no-parent", "--agent", "claude", "--prompt", "Add dark mode in chattable.", "--json",
   ]);
-  const override = JSON.parse(await call("fix-lint", { project: "chattable", agent: "codex" }, settings));
+  const override = JSON.parse(await call("add-dark-mode", { project: "chattable", agent: "codex" }, settings));
   expect(override.echo).toContain("codex");
   expect(await call("close-tab", { worktree: "w", terminal: "t" }, settings)).toStartWith("Not run");
 });

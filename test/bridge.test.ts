@@ -58,10 +58,10 @@ test("filters finished Orca agents unless requested", async () => {
 });
 
 test("uses Orca's installed default and passes the prompt as one argument", async () => {
-  const prompt = "run the tests; then fix lint";
+  const prompt = "add dark mode; then update the docs";
   const result = await call("orca_start_task", { project: "chattable", prompt }, env);
   expect(JSON.parse(result).echo).toEqual([
-    "worktree", "create", "--repo", "id:repo-chattable", "--name", "run-the-tests-then-fix-lint",
+    "worktree", "create", "--repo", "id:repo-chattable", "--name", "add-dark-mode-then-update-the-docs",
     "--no-parent", "--agent", "claude", "--prompt", prompt, "--json",
   ]);
 });
@@ -71,7 +71,7 @@ test("an explicit Orca agent overrides configuration for only that request", asy
   const params = {
     jsonrpc: "2.0",
     method: "tools/call",
-    params: { name: "orca_start_task", arguments: { project: "chattable", prompt: "fix lint" } },
+    params: { name: "orca_start_task", arguments: { project: "chattable", prompt: "add dark mode" } },
   };
   const explicit = {
     ...params,
@@ -86,8 +86,8 @@ test("an explicit Orca agent overrides configuration for only that request", asy
     const text = replies.find((reply) => reply.id === id)?.result?.content[0].text;
     expect(text).toBeDefined();
     expect(JSON.parse(text!).echo).toEqual([
-      "worktree", "create", "--repo", "id:repo-chattable", "--name", "fix-lint",
-      "--no-parent", "--agent", agent, "--prompt", "fix lint", "--json",
+      "worktree", "create", "--repo", "id:repo-chattable", "--name", "add-dark-mode",
+      "--no-parent", "--agent", agent, "--prompt", "add dark mode", "--json",
     ]);
   }
 });

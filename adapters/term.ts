@@ -19,7 +19,7 @@ export default {
     },
     start: {
       description:
-        "Start any CLI agent in a project folder in a background tmux session, e.g. command ['aider','--message','fix lint']. " +
+        "Start any CLI agent in a project folder in a background tmux session, e.g. command ['aider','--message','add CSV export to the reports page']. " +
         "Prefer an app's own adapter when there is one.",
       params: {
         project: { type: "string", description: "Project folder name or full path." },

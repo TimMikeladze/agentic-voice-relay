@@ -65,32 +65,32 @@ test.skipIf(spawnSync("tmux", ["-V"]).status !== 0)("starts, inspects, replies t
   const marker = join(directory, "unexpected-file");
   const prompt = `run tests; touch ${marker} $(id)`;
   expect(await call("claude_start_task", { project: "chattable", prompt }, env)).toContain("ab-claude-chattable");
-  expect(await call("codex_start_task", { project: "chattable", prompt: "fix lint", name: "lint" }, env))
-    .toContain("ab-codex-lint");
+  expect(await call("codex_start_task", { project: "chattable", prompt: "add dark mode", name: "dark-mode" }, env))
+    .toContain("ab-codex-dark-mode");
   expect(await call("term_start", {
     project: "chattable", command: [executableFixture("fake-agent", directory), "hello"], name: "generic",
   }, env)).toContain("ab-term-generic");
 
   const status = await waitForStatus("term_status", "waiting on you");
   expect(status).toContain("claude-chattable");
-  expect(status).toContain("codex-lint");
+  expect(status).toContain("codex-dark-mode");
   expect(status).toContain("term-generic");
-  expect(await call("claude_status", {}, env)).not.toContain("codex-lint");
+  expect(await call("claude_status", {}, env)).not.toContain("codex-dark-mode");
   expect(await call("claude_peek", { session: "chattable" }, env)).toContain(prompt);
   expect(existsSync(marker)).toBe(false);
 
   expect(await call("claude_send", { session: "chattable", text: "y" }, env)).toContain("Sent to ab-claude-chattable");
   expect(await waitForStatus("claude_status", "working on it")).toContain("running");
   expect(await call("claude_start_task", { project: "chattable", prompt: "x" }, env)).toContain("already exists");
-  expect(await call("codex_stop", { session: "lint" }, env)).toStartWith("Not run");
-  expect(await call("term_status", {}, env)).toContain("codex-lint");
+  expect(await call("codex_stop", { session: "dark-mode" }, env)).toStartWith("Not run");
+  expect(await call("term_status", {}, env)).toContain("codex-dark-mode");
   const tasks = parse(await call("tasks", {}, env));
   expect(tasks.map(({ app }: { app: string }) => app)).toEqual(["claude", "codex", "term"]);
   const checked = parse(await call("check_in", { target: "generic", lines: 8 }, env));
   expect(checked).toMatchObject({ app: "term", project: "chattable", state: "waiting on you" });
   expect(checked.output.join("\n")).toContain("Do you want to proceed?");
   expect(await call("check_in", { target: "chattable" }, env)).toContain("Multiple sessions");
-  expect(await call("codex_stop", { session: "lint", confirmed: true }, env)).toBe("Stopped ab-codex-lint.");
-  expect(await call("term_status", {}, env)).not.toContain("codex-lint");
+  expect(await call("codex_stop", { session: "dark-mode", confirmed: true }, env)).toBe("Stopped ab-codex-dark-mode.");
+  expect(await call("term_status", {}, env)).not.toContain("codex-dark-mode");
   expect(parse(await call("tasks", {}, env)).map(({ app }: { app: string }) => app)).toEqual(["claude", "term"]);
 }, 10_000);

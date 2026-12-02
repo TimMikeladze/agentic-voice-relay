@@ -36,7 +36,7 @@ function config(settings: object) {
 }
 
 test("records each Orca start and accepted send and reports observed delivery", async () => {
-  const prompt = "Run the checks";
+  const prompt = "Add dark mode";
   const start = await call("orca_start_task", { project: "Chattable", prompt, name: "verify" }, env);
   expect(JSON.parse(start).result.launch.outcome.handle).toBe(terminal);
   expect(rows()[0]).toMatchObject({
@@ -46,17 +46,17 @@ test("records each Orca start and accepted send and reports observed delivery", 
   const send = (text: string, state?: string) => call("orca_send", { worktree, terminal, text, wait_seconds: 3 }, {
     ...env, AGENTIC_VOICE_RELAY_TEST_SEND: state,
   });
-  expect(parse(await send("Check lint"))).toMatchObject({ accepted: true, pickedUp: true });
-  expect(parse(await send("Check types", "pending"))).toMatchObject({ accepted: true, pickedUp: false });
+  expect(parse(await send("Keep the current colors"))).toMatchObject({ accepted: true, pickedUp: true });
+  expect(parse(await send("Follow the system theme", "pending"))).toMatchObject({ accepted: true, pickedUp: false });
   expect(parse(await send("Do not record", "refused"))).toMatchObject({ accepted: false, pickedUp: false });
-  expect(rows().map(({ prompt }) => prompt)).toEqual([prompt, "Check lint", "Check types"]);
+  expect(rows().map(({ prompt }) => prompt)).toEqual([prompt, "Keep the current colors", "Follow the system theme"]);
   const commands: string[][] = readFileSync(env.AGENTIC_VOICE_RELAY_TEST_ORCA_LOG!, "utf8").trim().split("\n").map((line) => JSON.parse(line));
   expect(commands.filter((x) => x[0] === "terminal" && x[1] === "send")).toHaveLength(3);
   expect(commands.some((x) => x.includes("--wait-submit") && x.includes("3"))).toBe(true);
 });
 
 test("lists live status and checks in by project, name, or id with cleaned output", async () => {
-  await call("orca_start_task", { project: "Chattable", prompt: "Run checks", name: "verify" }, env);
+  await call("orca_start_task", { project: "Chattable", prompt: "Add dark mode", name: "verify" }, env);
   const [row] = rows();
   const unread = { ...env, AGENTIC_VOICE_RELAY_TEST_UNREAD: "1" };
   expect(parse(await call("tasks", {}, unread))[0]).toMatchObject({
@@ -85,7 +85,7 @@ test("a task name selects the latest record in its Orca session", async () => {
 });
 
 test("prunes gone terminals and preserves entries when Orca is unreachable", async () => {
-  await call("orca_start_task", { project: "Chattable", prompt: "Run checks" }, env);
+  await call("orca_start_task", { project: "Chattable", prompt: "Add dark mode" }, env);
   const [row] = rows();
   const unavailable = parse(await call("tasks", {}, { ...env, AGENTIC_VOICE_RELAY_TEST_TERMINAL_LIST_UNAVAILABLE: "1" }));
   expect(unavailable[0].id).toBe(row.id);
@@ -96,7 +96,7 @@ test("prunes gone terminals and preserves entries when Orca is unreachable", asy
 
 test.each([false, true])("requires Orca host coverage before pruning a missing task (chat: %s)", async (chat) => {
   env.AGENTIC_VOICE_RELAY_TEST_CHAT = chat ? "1" : undefined;
-  await call("orca_launch_agent", { worktree, prompt: "Run checks" }, env);
+  await call("orca_launch_agent", { worktree, prompt: "Add dark mode" }, env);
   const [row] = rows();
   const gone = { ...env, AGENTIC_VOICE_RELAY_TEST_GONE: "1" };
   for (const scope of [{ AGENTIC_VOICE_RELAY_TEST_OMITTED_HOST: "local" }, { AGENTIC_VOICE_RELAY_TEST_NO_HOST_SCOPE: "1" }]) {
@@ -108,7 +108,7 @@ test.each([false, true])("requires Orca host coverage before pruning a missing t
 });
 
 test("does not read or prune a registered terminal reported in a different Orca worktree", async () => {
-  await call("orca_launch_agent", { worktree, prompt: "Run checks" }, env);
+  await call("orca_launch_agent", { worktree, prompt: "Add dark mode" }, env);
   const [row] = rows();
   const checked = await call("check_in", { target: row.id }, { ...env, AGENTIC_VOICE_RELAY_TEST_WRONG_TERMINAL_WORKTREE: "1" });
   expect(checked).toContain("different worktree");
@@ -146,21 +146,21 @@ test("finds an existing Orca session in a folder project", async () => {
 
 test("requires an explicit worktree and refuses a mismatched handle for follow-up", async () => {
   const error = await rpc<{ content: { text: string }[]; isError?: boolean }>("tools/call", {
-    name: "orca_send", arguments: { worktree, terminal: "term_other", text: "Check lint" },
+    name: "orca_send", arguments: { worktree, terminal: "term_other", text: "Keep the current colors" },
   }, env);
   expect(error.isError).toBe(true);
   expect(error.content[0].text).toContain("not found in worktree");
-  expect(await call("orca_send", { terminal, text: "Check lint" }, env)).toContain("Missing required argument: worktree");
-  expect(await call("orca_launch_agent", { worktree: "active", prompt: "Run checks" }, env)).toContain("explicit worktree");
+  expect(await call("orca_send", { terminal, text: "Keep the current colors" }, env)).toContain("Missing required argument: worktree");
+  expect(await call("orca_launch_agent", { worktree: "active", prompt: "Add dark mode" }, env)).toContain("explicit worktree");
   expect(existsSync(registry)).toBe(false);
 });
 
 test("uses a project's launcher, preserves the prompt, and honors a different agent override", async () => {
   config({ defaultAgent: "codex", projects: { chattable: { defaultAgent: "claude", launchCommand: "project-launch" } } });
-  const prompt = "Run 'checks'; keep $text";
+  const prompt = "Add 'dark mode'; keep $text";
   const custom = JSON.parse(await call("orca_launch_agent", { worktree, prompt, name: "verify" }, env)).echo;
   expect(custom.slice(0, 2)).toEqual(["terminal", "create"]);
-  expect(custom).toContain(`"\${SHELL:-/bin/sh}" -lic 'project-launch "$1"' launchCommand 'Run '\\''checks'\\''; keep $text'`);
+  expect(custom).toContain(`"\${SHELL:-/bin/sh}" -lic 'project-launch "$1"' launchCommand 'Add '\\''dark mode'\\''; keep $text'`);
   const override = JSON.parse(await call("orca_launch_agent", { worktree, prompt, agent: "codex" }, env)).echo;
   expect(override.slice(0, 2)).toEqual(["agent", "launch"]);
   expect(override).toContain("codex");
@@ -177,7 +177,7 @@ async function runLaunchLine(launchCommand: string, prompt: string, shell: strin
   });
 }
 
-const launchPrompt = "-Run 'checks'; keep $text\nand \"this\" too";
+const launchPrompt = "-Add 'dark mode'; keep $text\nand \"this\" too";
 const installedShell = (name: string) => {
   try {
     return execFileSync("/bin/sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim();
@@ -273,7 +273,7 @@ test("refuses an Orca transcript returned for a different chat", async () => {
 });
 
 test("leaves agent selection unresolved when Orca has multiple agents and no default", async () => {
-  const reply = await call("orca_start_task", { project: "Chattable", prompt: "Run checks" }, {
+  const reply = await call("orca_start_task", { project: "Chattable", prompt: "Add dark mode" }, {
     ...env, AGENTIC_VOICE_RELAY_TEST_NO_DEFAULT: "1",
   });
   expect(reply).toContain("Orca did not report a single default");

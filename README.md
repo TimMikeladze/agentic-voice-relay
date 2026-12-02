@@ -33,8 +33,6 @@ npx github:TimMikeladze/agentic-voice-relay check          # start the bridge ag
 
 Run it again to update. A second run keeps your config edits and leaves the Desktop registration alone when nothing changed. Without a terminal (in CI, for example) it asks nothing, installs nothing and doesn't restart Desktop. It also moves an install from before the rename from `agent-bridge` over to `~/.agentic-voice-relay`. [Onboarding](docs/onboarding.md) lists each wizard step and what the migration copies.
 
-From a clone, `bun install` and `bun run setup` run the same wizard but register the checkout in place, so `bun run build` and a Desktop restart pick up code changes.
-
 ### Install with a skill
 
 ```bash
@@ -206,8 +204,12 @@ Each start and each accepted follow-up is recorded in `~/.agentic-voice-relay/ta
 ## Develop
 
 ```bash
-bun run typecheck
-bun run test
+bun install
+bun run setup   # the same wizard, registering this checkout in place
 ```
 
-`bun run build` regenerates `config.schema.json` from the zod schema in `config.ts`. The suite builds the server, runs `bun test`, and exercises Node, fake CLIs, temporary Git repositories, and an isolated tmux socket. See [adapter authoring](docs/adapter-authoring.md) to add an app. [The implementation plan](docs/PLAN.md) documents the runtime and tool contracts.
+After a code change, run `bun run build` and restart Claude Desktop. The build also regenerates `config.schema.json` from the zod schema in `config.ts`.
+
+`bun run test` builds the server and runs the suite against fake CLIs, temporary Git repositories and an isolated tmux socket. `bun run typecheck` checks types without building.
+
+See [adapter authoring](docs/adapter-authoring.md) to add an app. [The implementation plan](docs/PLAN.md) documents the runtime and tool contracts.
