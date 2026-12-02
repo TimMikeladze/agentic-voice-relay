@@ -1,9 +1,9 @@
 # yaml-language-server: $schema=./config.schema.json
-# Save only the settings you want to change in ~/.config/agent-bridge/config.yaml.
+# Save only the settings you want to change in ~/.config/agent-voice-relay/config.yaml.
 # With no configured agent, the bridge uses the default reported by Orca.
 # defaultAgent: claude
 # projectsRoot: ~/workspace
-# stateFile: ~/.local/state/agent-bridge/tasks.yaml
+# stateFile: ~/.local/state/agent-voice-relay/tasks.yaml
 # maxOutput: 20000
 # adaptersDir: ./adapters
 # binaries:

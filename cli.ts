@@ -5,7 +5,7 @@ import { bridgeConfigPath, readBridgeConfig } from "./config.js";
 import { probeServer, serverPath } from "./check-config.js";
 import { packageRoot, setup } from "./setup.js";
 
-const usage = `Usage: agent-bridge [command] [options]
+const usage = `Usage: agent-voice-relay [command] [options]
 
 Commands:
   setup          Install tools, write the config, and register with Claude Desktop (default)
@@ -22,7 +22,7 @@ const flags = new Set(argv.filter((arg) => arg.startsWith("-")));
 const [command = "setup", ...rest] = argv.filter((arg) => !arg.startsWith("-"));
 
 function check(path: string) {
-  const result = probeServer(process.execPath, [serverPath], { ...process.env, AGENT_BRIDGE_CONFIG: path });
+  const result = probeServer(process.execPath, [serverPath], { ...process.env, AGENT_VOICE_RELAY_CONFIG: path });
   if (!result.ok) {
     console.error(`Config check failed for ${path}\n${result.error}`);
     return 1;

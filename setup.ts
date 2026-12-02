@@ -38,7 +38,7 @@ export function findExecutable(name: string): string | undefined {
 function replaceFile(path: string, contents: string) {
   const target = existsSync(path) ? realpathSync(path) : path;
   mkdirSync(dirname(target), { recursive: true });
-  const stage = mkdtempSync(join(dirname(target), ".agent-bridge-"));
+  const stage = mkdtempSync(join(dirname(target), ".agent-voice-relay-"));
   try {
     const mode = existsSync(target) ? statSync(target).mode & 0o777 : 0o600;
     const temp = join(stage, "config");
@@ -62,6 +62,9 @@ const desktopBridgeSchema = z.looseObject({
   env: z.record(z.string(), z.string()).nullish(),
 }).nullish();
 
+const serverName = "agent-voice-relay";
+const legacyName = "agent-bridge";
+
 export const desktopConfigPath = () => join(homedir(), "Library", "Application Support", "Claude", "claude_desktop_config.json");
 
 function readDesktopConfig(path: string) {
@@ -69,7 +72,9 @@ function readDesktopConfig(path: string) {
   try {
     const config = desktopConfigSchema.parse(JSON.parse(original || "{}"));
     const servers = config.mcpServers ??= {};
-    const existing = desktopBridgeSchema.parse(servers["agent-bridge"]);
+    // Installs before the rename registered under "agent-bridge"; carry that entry over.
+    const legacy = servers[legacyName] !== undefined && servers[serverName] === undefined;
+    const existing = desktopBridgeSchema.parse(legacy ? servers[legacyName] : servers[serverName]);
     return { original, config, servers, existing };
   } catch (error) {
     throw new Error(`Invalid Claude Desktop config at ${path}: ${error instanceof Error ? error.message : String(error)}`);
@@ -156,11 +161,11 @@ function copyDependencies(from: string, target: string, seen = new Set<string>()
 }
 
 export const appDirectory = () =>
-  join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "agent-bridge", "app");
+  join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "agent-voice-relay", "app");
 
 function installApp(): { root: string; copied: boolean } {
   const target = appDirectory();
-  const inPlace = existsSync(join(packageRoot, ".git")) && process.env.AGENT_BRIDGE_INSTALL_MODE !== "copy";
+  const inPlace = existsSync(join(packageRoot, ".git")) && process.env.AGENT_VOICE_RELAY_INSTALL_MODE !== "copy";
   if (inPlace) return { root: packageRoot, copied: false };
   if (existsSync(target) && realpathSync(target) === realpathSync(packageRoot)) return { root: target, copied: false };
 
@@ -247,26 +252,45 @@ async function writeBridgeConfig(path: string, existingEnv: NodeJS.ProcessEnv, s
   return { next, changed: text !== original, created: original === undefined };
 }
 
+// ---------- migration from agent-bridge ----------
+// Copies the old default config and task registry to the new paths. The old files stay in place.
+function migrateLegacyFiles(yamlPath: string) {
+  const configHome = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
+  const stateHome = process.env.XDG_STATE_HOME || join(homedir(), ".local", "state");
+  const pairs = [
+    [join(configHome, legacyName, "config.yaml"), yamlPath],
+    [join(stateHome, legacyName, "tasks.yaml"), join(stateHome, serverName, "tasks.yaml")],
+  ];
+  for (const [from, to] of pairs) {
+    if (from === to || existsSync(to) || !existsSync(from)) continue;
+    mkdirSync(dirname(to), { recursive: true });
+    cpSync(from, to);
+    ok("Migrated", `${from} -> ${to}`);
+  }
+}
+
 // ---------- skill ----------
 async function linkSkill(root: string, prompt: Prompter) {
   const skills = join(homedir(), ".claude", "skills");
-  const source = join(root, "skills", "agent-bridge");
-  const target = join(skills, "agent-bridge");
+  const source = join(root, "skills", "agent-voice-relay");
+  const target = join(skills, "agent-voice-relay");
   if (!existsSync(join(homedir(), ".claude")) || !existsSync(source)) {
-    console.log(dim("  Claude Code isn't set up (no ~/.claude). Skipped the agent-bridge skill."));
+    console.log(dim("  Claude Code isn't set up (no ~/.claude). Skipped the agent-voice-relay skill."));
     return;
   }
-  // Earlier versions linked a config-only skill under another name.
-  const legacy = join(skills, "agent-bridge-config");
-  try {
-    if (lstatSync(legacy).isSymbolicLink() && !existsSync(legacy)) rmSync(legacy);
-  } catch {
-    // No legacy link.
+  // Earlier versions linked the skill as agent-bridge, and before that a config-only agent-bridge-config.
+  for (const name of [legacyName, "agent-bridge-config"]) {
+    const legacy = join(skills, name);
+    try {
+      if (lstatSync(legacy).isSymbolicLink()) rmSync(legacy);
+    } catch {
+      // No legacy link.
+    }
   }
   let stat;
   try { stat = lstatSync(target); } catch { stat = undefined; }
   if (stat?.isSymbolicLink() && resolve(dirname(target), readlinkSync(target)) === source) {
-    ok("agent-bridge skill", target);
+    ok("agent-voice-relay skill", target);
     return;
   }
   if (stat) {
@@ -279,7 +303,7 @@ async function linkSkill(root: string, prompt: Prompter) {
   }
   mkdirSync(skills, { recursive: true });
   symlinkSync(source, target);
-  ok("agent-bridge skill", `linked ${target}`);
+  ok("agent-voice-relay skill", `linked ${target}`);
 }
 
 // ---------- verification ----------
@@ -321,23 +345,24 @@ export interface SetupOptions extends PromptOptions {
 }
 
 export async function setup(options: SetupOptions) {
-  if (process.platform !== "darwin") throw new Error("Agent Bridge setup supports macOS only.");
+  if (process.platform !== "darwin") throw new Error("Agent Voice Relay setup supports macOS only.");
   const prompt = new Prompter(options);
   try {
-    console.log(bold("Agent Bridge setup"));
+    console.log(bold("Agent Voice Relay setup"));
 
     // Validate both files before changing anything.
     const desktopPath = desktopConfigPath();
     const desktop = readDesktopConfig(desktopPath);
     const env = { ...desktop.existing?.env };
-    const yamlPath = bridgeConfigPath(process.env.AGENT_BRIDGE_CONFIG || env.AGENT_BRIDGE_CONFIG);
+    const yamlPath = bridgeConfigPath(process.env.AGENT_VOICE_RELAY_CONFIG || env.AGENT_VOICE_RELAY_CONFIG || env.AGENT_BRIDGE_CONFIG);
+    migrateLegacyFiles(yamlPath);
     readBridgeConfig(yamlPath);
 
     const present = await checkTools(prompt, options.allowInstall);
 
     step("Install");
     const { root, copied } = installApp();
-    ok("Agent Bridge", copied ? `copied to ${root}` : root);
+    ok("Agent Voice Relay", copied ? `copied to ${root}` : root);
     const server = join(root, "dist", "server.js");
 
     step("Config");
@@ -346,17 +371,19 @@ export async function setup(options: SetupOptions) {
 
     step("Claude Desktop");
     for (const variable of legacyConfigEnv) delete env[variable];
-    env.AGENT_BRIDGE_CONFIG = yamlPath;
+    delete env.AGENT_BRIDGE_CONFIG;
+    env.AGENT_VOICE_RELAY_CONFIG = yamlPath;
     const registration = { ...desktop.existing, command: process.execPath, args: [server], env };
-    if (canonical(desktop.servers["agent-bridge"]) !== canonical(registration)) {
-      desktop.servers["agent-bridge"] = registration;
+    if (canonical(desktop.servers[serverName]) !== canonical(registration) || desktop.servers[legacyName] !== undefined) {
+      desktop.servers[serverName] = registration;
+      delete desktop.servers[legacyName];
       mkdirSync(dirname(desktopPath), { recursive: true });
       const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
       writeFileSync(`${desktopPath}.bak.${timestamp}`, desktop.original, { flag: "wx", mode: 0o600 });
       replaceFile(desktopPath, JSON.stringify(desktop.config, null, 2) + "\n");
-      ok("Registered agent-bridge", desktopPath);
+      ok("Registered agent-voice-relay", desktopPath);
     } else {
-      ok("Registered agent-bridge", "unchanged");
+      ok("Registered agent-voice-relay", "unchanged");
     }
 
     step("Skill");

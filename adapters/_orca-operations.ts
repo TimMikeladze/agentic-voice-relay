@@ -40,7 +40,7 @@ function wrapCommand(command: string, marker: string) {
   const encoded = command.replace(/\\/g, "\\\\").replace(/\r/g, "\\r").replace(/\n/g, "\\n").replace(/\t/g, "\\t");
   // Keep the wrapper on one input line and make its echoed text differ from the output markers.
   const script = `printf '\\n%s%s\\n' "$2" begin; sh -c "\${1%.}"; status=$?; printf '\\n%s%s:%s\\n' "$2" end "$status"`;
-  return `command sh -c ${shellQuote(script)} agent-bridge "$(command printf '%b.' ${shellQuote(encoded)})" ${shellQuote(marker)}`;
+  return `command sh -c ${shellQuote(script)} agent-voice-relay "$(command printf '%b.' ${shellQuote(encoded)})" ${shellQuote(marker)}`;
 }
 
 async function readTerminal(ctx: AdapterContext, target: string[], options: string[], timeoutMs?: number) {
@@ -146,7 +146,7 @@ export const orcaOperations: Record<string, Action> = {
         if (before.status !== "running" || startCursor === null) {
           throw new Error(`Orca could not read a live output cursor for terminal "${handle}".`);
         }
-        const marker = `__AGENT_BRIDGE_${randomUUID()}__`;
+        const marker = `__AGENT_VOICE_RELAY_${randomUUID()}__`;
         const { result } = await execOrca(ctx, ["terminal", "send", ...targetArgs, "--text", wrapCommand(command, marker), "--enter"]);
         sendReceipt.parse(result);
         return await collectCommandOutput(ctx, targetArgs, handle, startCursor, marker, timeoutMs);

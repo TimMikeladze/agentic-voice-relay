@@ -18,7 +18,7 @@ beforeAll(() => {
   env = {
     CLAUDE_BIN: agent,
     CODEX_BIN: agent,
-    AGENT_BRIDGE_PROJECTS_ROOT: join(directory, "projects"),
+    AGENT_VOICE_RELAY_PROJECTS_ROOT: join(directory, "projects"),
     TMUX_TMPDIR: directory,
     XDG_STATE_HOME: directory,
     TMUX: undefined,

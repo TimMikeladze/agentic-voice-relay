@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { root } from "./bridge-client.js";
 
 const node = spawnSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).stdout.trim();
@@ -31,15 +31,15 @@ const desktopConfig = (home: string) => join(home, "Library", "Application Suppo
 test("copies the app out of the package and registers a server that starts under a bare environment", () => {
   const { home } = sandbox();
   try {
-    const result = runSetup(home, ["--no-install"], { AGENT_BRIDGE_INSTALL_MODE: "copy", PATH: `${process.env.PATH}` });
+    const result = runSetup(home, ["--no-install"], { AGENT_VOICE_RELAY_INSTALL_MODE: "copy", PATH: `${process.env.PATH}` });
     expect(result.status).toBe(0);
-    const app = join(home, ".local", "share", "agent-bridge", "app");
+    const app = join(home, ".local", "share", "agent-voice-relay", "app");
     expect(readdirSync(app).sort()).toEqual(["README.md", "config.example.yaml", "config.schema.json", "dist", "node_modules", "package.json", "skills"]);
     expect(existsSync(join(app, "dist", "test"))).toBe(false);
-    expect(readFileSync(join(home, ".config", "agent-bridge", "config.yaml"), "utf8"))
+    expect(readFileSync(join(home, ".config", "agent-voice-relay", "config.yaml"), "utf8"))
       .toStartWith(`# yaml-language-server: $schema=file://${app}/config.schema.json\n`);
 
-    const { command, args, env } = JSON.parse(readFileSync(desktopConfig(home), "utf8")).mcpServers["agent-bridge"];
+    const { command, args, env } = JSON.parse(readFileSync(desktopConfig(home), "utf8")).mcpServers["agent-voice-relay"];
     expect(args).toEqual([join(app, "dist", "server.js")]);
     const probe = spawnSync(command, args, {
       env: { HOME: home, PATH: "/usr/bin:/bin", ...env },
@@ -47,13 +47,57 @@ test("copies the app out of the package and registers a server that starts under
       encoding: "utf8",
     });
     expect(JSON.parse(probe.stdout).result.tools.map(({ name }: { name: string }) => name)).toContain("check_in");
-    expect(readFileSync(join(home, ".claude", "skills", "agent-bridge", "SKILL.md"), "utf8")).toContain("name: agent-bridge");
+    expect(readFileSync(join(home, ".claude", "skills", "agent-voice-relay", "SKILL.md"), "utf8")).toContain("name: agent-voice-relay");
 
     // A second run changes nothing and writes no new backup.
     const backups = () => readdirSync(join(home, "Library", "Application Support", "Claude")).length;
     const before = backups();
-    expect(runSetup(home, ["--no-install"], { AGENT_BRIDGE_INSTALL_MODE: "copy", PATH: `${process.env.PATH}` }).status).toBe(0);
+    expect(runSetup(home, ["--no-install"], { AGENT_VOICE_RELAY_INSTALL_MODE: "copy", PATH: `${process.env.PATH}` }).status).toBe(0);
     expect(backups()).toBe(before);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("migrates an agent-bridge install: Desktop entry, config, task registry and skill link", () => {
+  const { home } = sandbox();
+  try {
+    const oldConfig = join(home, ".config", "agent-bridge", "config.yaml");
+    mkdirSync(dirname(oldConfig), { recursive: true });
+    writeFileSync(oldConfig, "projectsRoot: ~/code\n");
+    mkdirSync(join(home, "state", "agent-bridge"), { recursive: true });
+    writeFileSync(join(home, "state", "agent-bridge", "tasks.yaml"), "tasks: []\n");
+    mkdirSync(dirname(desktopConfig(home)), { recursive: true });
+    writeFileSync(desktopConfig(home), JSON.stringify({ mcpServers: {
+      "agent-bridge": { command: "node", args: ["/old/server.js"], env: { AGENT_BRIDGE_CONFIG: oldConfig } },
+      other: { command: "x" },
+    } }));
+    mkdirSync(join(home, ".claude", "skills"));
+    symlinkSync("/old/skills/agent-bridge", join(home, ".claude", "skills", "agent-bridge"));
+
+    expect(runSetup(home, ["--no-install"], { PATH: `${process.env.PATH}` }).status).toBe(0);
+
+    const servers = JSON.parse(readFileSync(desktopConfig(home), "utf8")).mcpServers;
+    expect(Object.keys(servers).sort()).toEqual(["agent-voice-relay", "other"]);
+    // The old entry pointed at an explicit config path, so setup keeps using it.
+    expect(servers["agent-voice-relay"].env).toEqual({ AGENT_VOICE_RELAY_CONFIG: oldConfig });
+    expect(readFileSync(join(home, "state", "agent-voice-relay", "tasks.yaml"), "utf8")).toBe("tasks: []\n");
+    expect(existsSync(join(home, ".claude", "skills", "agent-bridge"))).toBe(false);
+    expect(lstatSync(join(home, ".claude", "skills", "agent-voice-relay")).isSymbolicLink()).toBe(true);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("copies the default agent-bridge config to the new path", () => {
+  const { home } = sandbox();
+  try {
+    const oldConfig = join(home, ".config", "agent-bridge", "config.yaml");
+    mkdirSync(dirname(oldConfig), { recursive: true });
+    writeFileSync(oldConfig, "projectsRoot: ~/code\n");
+    expect(runSetup(home, ["--no-install"], { PATH: `${process.env.PATH}` }).status).toBe(0);
+    expect(readFileSync(join(home, ".config", "agent-voice-relay", "config.yaml"), "utf8")).toContain("projectsRoot: ~/code");
+    expect(existsSync(oldConfig)).toBe(true);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -71,7 +115,7 @@ test("--yes installs missing tools with Homebrew and adds the starter command", 
     expect(calls).toContain("install tmux\n");
     expect(calls).toContain("install --cask claude-code\n");
     expect(calls).toContain("install --cask codex\n");
-    expect(readFileSync(join(home, ".config", "agent-bridge", "config.yaml"), "utf8")).toContain("standup:");
+    expect(readFileSync(join(home, ".config", "agent-voice-relay", "config.yaml"), "utf8")).toContain("standup:");
 
     const declined = runSetup(home, ["--no-install"]);
     expect(declined.stdout).toContain("Install with: brew install tmux");

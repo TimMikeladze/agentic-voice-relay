@@ -1,4 +1,4 @@
-# Agent Bridge implementation plan
+# Agent Voice Relay implementation plan
 
 ## Bun and TypeScript
 
@@ -8,7 +8,7 @@
 
 ## Configuration and agent resolution
 
-- Load typed, runtime-validated YAML from `~/.config/agent-bridge/config.yaml`, the XDG equivalent, or `AGENT_BRIDGE_CONFIG`. Preserve the installer backup and migration from the previous environment settings.
+- Load typed, runtime-validated YAML from `~/.config/agent-voice-relay/config.yaml`, the XDG equivalent, or `AGENT_VOICE_RELAY_CONFIG`. Preserve the installer backup and migration from the previous environment settings.
 - Support global `defaultAgent`, `projectsRoot`, `adaptersDir`, `maxOutput`, `binaries`, `stateFile`, and a `projects` mapping with `defaultAgent`, `launchCommand`, and `worktreeRoot` overrides. Expand home and resolve relative filesystem paths from the YAML directory. Look up a project using the explicit Orca repo's ID, path, or name.
 - Select the per-request agent when given, then the project's default, then the bridge's configured default, then Orca's installed default. Report a missing or ambiguous native default. A project launcher runs in its target worktree with the prompt as one argument. An override to another agent uses Orca's native launch.
 - Support `instructions` (appended to the built-in MCP instructions, or replacing them with `instructionsMode: replace`) and `commands`, which publish configured prompts or preset tool calls as tools with trigger phrases. See [voice commands](voice-commands.md).
@@ -35,7 +35,7 @@ Refuse missing or ambiguous targets before side effects. Use Orca's exact repo, 
 
 ## Tasks and check-ins
 
-- Store the local registry as typed YAML at `$XDG_STATE_HOME/agent-bridge/tasks.yaml` (default `~/.local/state/agent-bridge/tasks.yaml`). Write a uniquely identified record after each successful start or accepted Orca send. Include the app, project, worktree path, typed session location, agent, prompt, name, and timestamp. Cover Orca launches, Claude Code, Codex, and generic tmux sessions.
+- Store the local registry as typed YAML at `$XDG_STATE_HOME/agent-voice-relay/tasks.yaml` (default `~/.local/state/agent-voice-relay/tasks.yaml`). Write a uniquely identified record after each successful start or accepted Orca send. Include the app, project, worktree path, typed session location, agent, prompt, name, and timestamp. Cover Orca launches, Claude Code, Codex, and generic tmux sessions.
 - Serialize concurrent updates with a disk lock and use atomic replacement of private files. Preserve malformed files and surface validation errors. Prune only sessions whose disappearance can be confirmed. Keep entries if a provider is unavailable or its listing is incomplete.
 - Expose `tasks` with live state and title. Map Orca's waiting or blocked states and unread flags to “waiting on you.” For tmux, use the current pane state and output.
 - Resolve `check_in` by exact ID, task name, or project name. Select the latest entry for one session. Return choices for multiple distinct sessions. Without a registry match, find the project in Orca and use agent and terminal inventory from its worktrees. Use about 60 lines by default and strip ANSI and spinner fragments. Read native chats through the agent transcript if the launch has a chat ID.
@@ -43,7 +43,7 @@ Refuse missing or ambiguous targets before side effects. Use Orca's exact repo, 
 
 ## Onboarding
 
-- Ship a `agent-bridge` bin whose default `setup` wizard checks and offers to install tools, installs a stable copy, writes the config, registers Claude Desktop, links the skill, and checks the server. See [onboarding](onboarding.md).
+- Ship a `agent-voice-relay` bin whose default `setup` wizard checks and offers to install tools, installs a stable copy, writes the config, registers Claude Desktop, links the skill, and checks the server. See [onboarding](onboarding.md).
 
 ## Documentation and integration
 

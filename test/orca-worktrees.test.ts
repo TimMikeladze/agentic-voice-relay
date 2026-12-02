@@ -39,7 +39,7 @@ function worktreeId(path: string) {
 }
 
 beforeEach(async () => {
-  directory = await realpath(await mkdtemp(join(tmpdir(), "agent-bridge-worktree-")));
+  directory = await realpath(await mkdtemp(join(tmpdir(), "agent-voice-relay-worktree-")));
   repoPath = join(directory, "repo");
   await mkdir(repoPath);
   await git("init", "-q", "-b", "main");

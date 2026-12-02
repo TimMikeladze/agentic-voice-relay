@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agent-bridge: a local MCP (stdio) server that lets Claude
+// agent-voice-relay: a local MCP (stdio) server that lets Claude
 // drive coding-agent apps on this Mac through their own CLIs instead of
 // screenshots and clicks.
 //
@@ -97,7 +97,7 @@ interface ToolEntry {
 const tools = new Map<string, ToolEntry>();
 
 const bridgeAdapter: Adapter = {
-  name: "bridge", label: "Agent Bridge", bin: "",
+  name: "bridge", label: "Agent Voice Relay", bin: "",
   actions: {
     bridge_adapters: {
       readOnly: true,
@@ -238,7 +238,7 @@ async function loadAdapters() {
       if (conflict) throw new Error(`Tool ${conflict[0]} is already registered.`);
       for (const [name, entry] of entries) tools.set(name, entry);
     } catch (e) {
-      process.stderr.write(`agent-bridge: failed to load adapter ${f}: ${errorMessage(e)}\n`);
+      process.stderr.write(`agent-voice-relay: failed to load adapter ${f}: ${errorMessage(e)}\n`);
     }
   }
 }
@@ -362,7 +362,7 @@ async function handle({ id, method, params }: z.infer<typeof requestSchema>) {
         return reply(id, {
           protocolVersion: version && protocolVersions.includes(version) ? version : protocolVersions[0],
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: "agent-bridge", version: "0.1.0" },
+          serverInfo: { name: "agent-voice-relay", version: "0.1.0" },
           instructions: serverInstructions(),
         });
       }

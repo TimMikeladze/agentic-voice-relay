@@ -16,8 +16,8 @@ test("migrates bridge settings to YAML and preserves the rest of Claude's regist
     const otherServer = { command: "/usr/bin/true", args: [] };
     const previous = JSON.stringify({ mcpServers: {
       other: otherServer,
-      "agent-bridge": { command: "/old/node", args: ["/old/server.mjs"], env: {
-        AGENT_BRIDGE_DEFAULT_AGENT: "claude", AGENT_BRIDGE_PROJECTS_ROOT: "/projects",
+      "agent-voice-relay": { command: "/old/node", args: ["/old/server.mjs"], env: {
+        AGENT_VOICE_RELAY_DEFAULT_AGENT: "claude", AGENT_VOICE_RELAY_PROJECTS_ROOT: "/projects",
         CLAUDE_BIN: "/old/claude", CUSTOM_SETTING: "keep",
       } },
     } });
@@ -25,8 +25,8 @@ test("migrates bridge settings to YAML and preserves the rest of Claude's regist
     const orca = executableFixture("fake-orca", home);
     const env = {
       ...process.env, HOME: home, XDG_CONFIG_HOME: undefined, ORCA_BIN: orca,
-      AGENT_BRIDGE_CONFIG: undefined, AGENT_BRIDGE_DEFAULT_AGENT: undefined,
-      AGENT_BRIDGE_PROJECTS_ROOT: undefined, CLAUDE_BIN: undefined,
+      AGENT_VOICE_RELAY_CONFIG: undefined, AGENT_VOICE_RELAY_DEFAULT_AGENT: undefined,
+      AGENT_VOICE_RELAY_PROJECTS_ROOT: undefined, CLAUDE_BIN: undefined,
     };
     const install = (environment: NodeJS.ProcessEnv) => execFileSync("node", [join(root, "dist", "cli.js"), "setup"], {
       encoding: "utf8", env: environment, timeout: 4_000,
@@ -34,13 +34,13 @@ test("migrates bridge settings to YAML and preserves the rest of Claude's regist
     const output = install(env);
     const registered = JSON.parse(readFileSync(config, "utf8")).mcpServers;
     expect(registered.other).toEqual(otherServer);
-    const bridge = registered["agent-bridge"];
+    const bridge = registered["agent-voice-relay"];
     expect(realpathSync(bridge.command)).toBe(realpathSync(execFileSync("node", ["-p", "process.execPath"], {
       encoding: "utf8",
     }).trim()));
     expect(bridge.args).toEqual([server]);
-    const yamlPath = join(home, ".config", "agent-bridge", "config.yaml");
-    expect(bridge.env).toEqual({ AGENT_BRIDGE_CONFIG: yamlPath, CUSTOM_SETTING: "keep" });
+    const yamlPath = join(home, ".config", "agent-voice-relay", "config.yaml");
+    expect(bridge.env).toEqual({ AGENT_VOICE_RELAY_CONFIG: yamlPath, CUSTOM_SETTING: "keep" });
     const modeline = `# yaml-language-server: $schema=${pathToFileURL(join(root, "config.schema.json")).href}\n`;
     expect(readFileSync(yamlPath, "utf8")).toStartWith(modeline);
     expect(parse(readFileSync(yamlPath, "utf8"))).toEqual({
@@ -58,7 +58,7 @@ test("migrates bridge settings to YAML and preserves the rest of Claude's regist
     install(env);
     expect(parse(readFileSync(yamlPath, "utf8")).defaultAgent).toBe("opencode");
 
-    install({ ...env, AGENT_BRIDGE_DEFAULT_AGENT: "codex" });
+    install({ ...env, AGENT_VOICE_RELAY_DEFAULT_AGENT: "codex" });
     const updated = readFileSync(yamlPath, "utf8");
     expect(updated).toStartWith(modeline);
     expect(updated.split("yaml-language-server").length).toBe(2);
@@ -83,7 +83,7 @@ test("rejects a malformed desktop registration before writing files", () => {
     const original = '{"mcpServers":[]}';
     writeFileSync(config, original);
     const result = spawnSync("node", [join(root, "dist", "cli.js"), "setup"], {
-      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: undefined, AGENT_BRIDGE_CONFIG: undefined },
+      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: undefined, AGENT_VOICE_RELAY_CONFIG: undefined },
       encoding: "utf8",
       timeout: 4_000,
     });

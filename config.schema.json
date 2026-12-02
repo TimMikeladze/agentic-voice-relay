@@ -164,5 +164,5 @@
     }
   },
   "additionalProperties": false,
-  "title": "Agent Bridge config"
+  "title": "Agent Voice Relay config"
 }
