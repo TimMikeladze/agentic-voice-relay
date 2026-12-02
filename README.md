@@ -1,6 +1,6 @@
-# agent-voice-relay
+# agentic-voice-relay
 
-Agent Voice Relay is a local MCP server for working with coding agents through Claude Desktop. It uses the app's CLI when available and tmux for other terminal agents.
+Agentic Voice Relay is a local MCP server for working with coding agents through Claude Desktop. It uses the app's CLI when available and tmux for other terminal agents.
 
 | Adapter | What it runs |
 |---|---|
@@ -12,25 +12,25 @@ Agent Voice Relay is a local MCP server for working with coding agents through C
 ## Install
 
 ```bash
-npx github:TimMikeladze/agent-voice-relay
+npx github:TimMikeladze/agentic-voice-relay
 ```
 
 This runs the setup wizard. It needs Node.js 18 or newer and access to the GitHub repo. The wizard:
 
 - Checks for Claude Desktop, tmux, Orca, Claude Code and Codex, and offers to install each missing one with Homebrew. It shows the command and asks before running it. Orca has no installer here, since Homebrew's `orca` cask is an unrelated tool.
-- Copies the bridge to `~/.local/share/agent-voice-relay/app` so Claude Desktop never runs it from the npx cache.
-- Creates or updates `~/.config/agent-voice-relay/config.yaml`. It asks which agent Orca should start by default and where your projects live, and offers a starter "standup" voice command.
+- Copies the bridge to `~/.agentic-voice-relay/app` so Claude Desktop never runs it from the npx cache.
+- Creates or updates `~/.agentic-voice-relay/config.yaml`. It asks which agent Orca should start by default and where your projects live, and offers a starter "standup" voice command.
 - Registers the bridge in `claude_desktop_config.json` after saving a timestamped backup.
-- Links the `agent-voice-relay` skill into `~/.claude/skills` when Claude Code is set up.
+- Links the `agentic-voice-relay` skill into `~/.claude/skills` when Claude Code is set up.
 - Starts the bridge to check it, lists your Orca projects, and offers to restart Claude Desktop.
 
 ```bash
-npx github:TimMikeladze/agent-voice-relay --yes          # accept every default and install missing tools
-npx github:TimMikeladze/agent-voice-relay --no-install   # never run installers
-npx github:TimMikeladze/agent-voice-relay check          # start the bridge against your config and report errors
+npx github:TimMikeladze/agentic-voice-relay --yes          # accept every default and install missing tools
+npx github:TimMikeladze/agentic-voice-relay --no-install   # never run installers
+npx github:TimMikeladze/agentic-voice-relay check          # start the bridge against your config and report errors
 ```
 
-Setup migrates an install from before the rename to agent-voice-relay. It replaces the `agent-bridge` entry in `claude_desktop_config.json`, copies `~/.config/agent-bridge/config.yaml` and the task registry to the new paths when the new ones don't exist, and removes the old `agent-bridge` skill link. The old files stay in place.
+Setup migrates an install from before the rename to agentic-voice-relay. It replaces the `agent-bridge` entry in `claude_desktop_config.json`, copies `~/.config/agent-bridge/config.yaml` and `~/.local/state/agent-bridge/tasks.yaml` into `~/.agentic-voice-relay` when the new files don't exist, and removes the old `agent-bridge` skill link. The old files stay in place.
 
 Run it again to update. A second run keeps your config edits and doesn't touch the Desktop registration when nothing changed. Without a terminal (in CI, for example) it asks nothing, installs nothing and doesn't restart Desktop.
 
@@ -39,14 +39,14 @@ From a clone, `bun install` and `bun run setup` run the same wizard, but registe
 ### Install with a skill
 
 ```bash
-npx skills add TimMikeladze/agent-voice-relay -g
+npx skills add TimMikeladze/agentic-voice-relay -g
 ```
 
-This installs the `agent-voice-relay` skill with the [skills CLI](https://skills.sh) for Claude Code, Codex, Cursor and the other agents it supports. Then ask your agent to "set up Agent Voice Relay". It runs setup, asks you which missing tools to install, and fills in the config. The same skill edits voice commands later and troubleshoots missing tools in Claude Desktop.
+This installs the `agentic-voice-relay` skill with the [skills CLI](https://skills.sh) for Claude Code, Codex, Cursor and the other agents it supports. Then ask your agent to "set up Agentic Voice Relay". It runs setup, asks you which missing tools to install, and fills in the config. The same skill edits voice commands later and troubleshoots missing tools in Claude Desktop.
 
 ## Configure
 
-Edit `~/.config/agent-voice-relay/config.yaml`, or `$XDG_CONFIG_HOME/agent-voice-relay/config.yaml` if set. To register a file in another location, run setup with `AGENT_VOICE_RELAY_CONFIG=/path/to/config.yaml` set.
+Edit `~/.agentic-voice-relay/config.yaml`. `AGENTIC_VOICE_RELAY_HOME` moves the whole directory (config, task registry and copied app). To register a file in another location, run setup with `AGENTIC_VOICE_RELAY_CONFIG=/path/to/config.yaml` set.
 
 All settings are optional. The installer adds a `# yaml-language-server: $schema=...` line pointing at [config.schema.json](config.schema.json), which gives autocomplete and type errors in editors that use the YAML language server (VS Code with the Red Hat YAML extension, Zed). `bun run build` regenerates the schema from the zod schema in `config.ts`. The schema can't express cross-field rules, such as undeclared placeholders or unknown command tools; the server reports those at startup.
 
@@ -58,7 +58,7 @@ Paths can start with `~/` or be relative to the YAML file. See [config.example.y
 - `stateFile` selects the task registry file. `maxOutput` sets the maximum character count for adapter tool output.
 - `instructions` and `commands` customize what Claude Desktop is told. See below.
 
-A requested agent takes precedence over the project's agent, the global agent, and Orca's default. The configured launcher receives the prompt as one shell argument in its worktree. A request for a different agent uses Orca's native launcher. Existing `AGENT_VOICE_RELAY_DEFAULT_AGENT`, `AGENT_VOICE_RELAY_PROJECTS_ROOT`, `AGENT_VOICE_RELAY_ADAPTERS`, `AGENT_VOICE_RELAY_MAX_OUTPUT`, and adapter `*_BIN` environment overrides are supported.
+A requested agent takes precedence over the project's agent, the global agent, and Orca's default. The configured launcher receives the prompt as one shell argument in its worktree. A request for a different agent uses Orca's native launcher. Existing `AGENTIC_VOICE_RELAY_DEFAULT_AGENT`, `AGENTIC_VOICE_RELAY_PROJECTS_ROOT`, `AGENTIC_VOICE_RELAY_ADAPTERS`, `AGENTIC_VOICE_RELAY_MAX_OUTPUT`, and adapter `*_BIN` environment overrides are supported.
 
 ## Custom instructions and voice commands
 
@@ -103,11 +103,11 @@ commands:
 
 Say "standup" or "fix lint in chattable". `{name}` placeholders in `prompt` and `args` are filled from `params`. Every param is a string and required unless `optional: true`. An arg that is exactly an optional placeholder is dropped when you don't give it, so the tool's own default applies. With both `tool` and `prompt`, the prompt is appended to the tool output.
 
-A command keeps its tool's read-only and approval flags. `confirmed` can't be preset in `args`, so commands on approval-gated tools still need your yes. The server refuses to start on an unknown tool, a missing or unknown arg, a placeholder in a non-string arg, an undeclared placeholder, or a name taken by another tool. Run `npx github:TimMikeladze/agent-voice-relay check` (or `bun run check-config` in a clone) to see the error. Pass a path to check another file.
+A command keeps its tool's read-only and approval flags. `confirmed` can't be preset in `args`, so commands on approval-gated tools still need your yes. The server refuses to start on an unknown tool, a missing or unknown arg, a placeholder in a non-string arg, an undeclared placeholder, or a name taken by another tool. Run `npx github:TimMikeladze/agentic-voice-relay check` (or `bun run check-config` in a clone) to see the error. Pass a path to check another file.
 
 Config is read at startup. Quit and reopen Claude Desktop after editing it.
 
-The `agent-voice-relay` skill makes these edits for you. Setup links it for Claude Code. Ask "add a voice command that…".
+The `agentic-voice-relay` skill makes these edits for you. Setup links it for Claude Code. Ask "add a voice command that…".
 
 ## Use Orca from Claude
 
@@ -139,7 +139,7 @@ Ask “What voice tasks are running?” to call `tasks`. Ask “Check in on the 
 
 `tasks` reports the live title and state and flags Orca's waiting, blocked, and unread work as “waiting on you.” `check_in` adds up to 60 recent output lines by default. It can discover an existing Orca session in a named project when there is no registry match.
 
-Orca starts and accepted follow-ups, and Claude Code, Codex, and generic tmux starts write records to `~/.local/state/agent-voice-relay/tasks.yaml` (or `$XDG_STATE_HOME/agent-voice-relay/tasks.yaml`). The registry includes the submitted prompts. The bridge prunes entries once it confirms their sessions are gone. Entries survive incomplete Orca inventories and remain tied to the tmux socket where the task started. Orca and tmux continue to own the sessions themselves.
+Orca starts and accepted follow-ups, and Claude Code, Codex, and generic tmux starts write records to `~/.agentic-voice-relay/tasks.yaml`. The registry includes the submitted prompts. The bridge prunes entries once it confirms their sessions are gone. Entries survive incomplete Orca inventories and remain tied to the tmux socket where the task started. Orca and tmux continue to own the sessions themselves.
 
 ## Develop
 

@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 test("uses the default YAML config for agent selection, project paths, and binaries", async () => {
-  const configDirectory = join(directory, "agent-voice-relay");
+  const configDirectory = join(directory, "agentic-voice-relay");
   mkdirSync(join(configDirectory, "projects", "chattable"), { recursive: true });
   const agent = executableFixture("fake-agent", directory);
   const orca = executableFixture("fake-orca", directory);
@@ -27,9 +27,9 @@ test("uses the default YAML config for agent selection, project paths, and binar
   }));
 
   const env = {
-    XDG_CONFIG_HOME: directory,
-    AGENT_VOICE_RELAY_DEFAULT_AGENT: undefined,
-    AGENT_VOICE_RELAY_PROJECTS_ROOT: undefined,
+    AGENTIC_VOICE_RELAY_HOME: configDirectory,
+    AGENTIC_VOICE_RELAY_DEFAULT_AGENT: undefined,
+    AGENTIC_VOICE_RELAY_PROJECTS_ROOT: undefined,
     CLAUDE_BIN: undefined,
     ORCA_BIN: undefined,
   };
@@ -45,11 +45,11 @@ test("an explicit YAML path supports environment overrides", async () => {
   const orca = executableFixture("fake-orca", directory);
   writeFileSync(path, "defaultAgent: claude\nmaxOutput: 16\n");
 
-  const env = { AGENT_VOICE_RELAY_CONFIG: path, AGENT_VOICE_RELAY_DEFAULT_AGENT: "opencode", ORCA_BIN: orca };
+  const env = { AGENTIC_VOICE_RELAY_CONFIG: path, AGENTIC_VOICE_RELAY_DEFAULT_AGENT: "opencode", ORCA_BIN: orca };
   const { tools } = await listTools(env);
   expect(tools.find(({ name }) => name === "orca_start_task")?.inputSchema.properties.agent.default).toBe("opencode");
   expect(await call("orca_status", { project: "Chattable" }, env)).toStartWith("Chattable / main\n…[truncated");
-  expect(await call("orca_status", { project: "Chattable" }, { ...env, AGENT_VOICE_RELAY_MAX_OUTPUT: "20000" })).toContain("Chattable / review");
+  expect(await call("orca_status", { project: "Chattable" }, { ...env, AGENTIC_VOICE_RELAY_MAX_OUTPUT: "20000" })).toContain("Chattable / review");
 });
 
 test("loads adapters from a path relative to the YAML config", async () => {
@@ -59,14 +59,14 @@ test("loads adapters from a path relative to the YAML config", async () => {
   const path = join(directory, "local.yaml");
   writeFileSync(path, "adaptersDir: ./custom adapters\n");
 
-  expect(await call("legacy_ping", {}, { AGENT_VOICE_RELAY_CONFIG: path })).toBe("pong");
+  expect(await call("legacy_ping", {}, { AGENTIC_VOICE_RELAY_CONFIG: path })).toBe("pong");
 });
 
 test("reports the file and invalid fields when YAML config does not match the schema", () => {
   const path = join(directory, "invalid.yaml");
   writeFileSync(path, "maxOutput: forever\nbinaries:\n  orca: true\nprojects:\n  sample:\n    launchCommand: 123\n");
   const result = spawnSync("node", [server], {
-    env: { ...process.env, AGENT_VOICE_RELAY_CONFIG: path },
+    env: { ...process.env, AGENTIC_VOICE_RELAY_CONFIG: path },
     input: '{"jsonrpc":"2.0","id":1,"method":"ping"}\n',
     encoding: "utf8",
   });
@@ -80,7 +80,7 @@ test("reports the file and invalid fields when YAML config does not match the sc
 });
 
 test("the example config loads and the generated JSON Schema covers commands", async () => {
-  const env = { AGENT_VOICE_RELAY_CONFIG: join(root, "config.example.yaml"), ORCA_BIN: executableFixture("fake-orca", directory) };
+  const env = { AGENTIC_VOICE_RELAY_CONFIG: join(root, "config.example.yaml"), ORCA_BIN: executableFixture("fake-orca", directory) };
   expect(await call("standup", {}, env)).toContain("Call tasks");
   const schema = JSON.parse(readFileSync(join(root, "config.schema.json"), "utf8"));
   expect(schema.additionalProperties).toBe(false);

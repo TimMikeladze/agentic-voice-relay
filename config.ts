@@ -75,10 +75,10 @@ export const bridgeConfigSchema = z.strictObject({
 export type BridgeConfig = z.infer<typeof bridgeConfigSchema>;
 
 const envSettings = {
-  defaultAgent: "AGENT_VOICE_RELAY_DEFAULT_AGENT",
-  projectsRoot: "AGENT_VOICE_RELAY_PROJECTS_ROOT",
-  adaptersDir: "AGENT_VOICE_RELAY_ADAPTERS",
-  maxOutput: "AGENT_VOICE_RELAY_MAX_OUTPUT",
+  defaultAgent: "AGENTIC_VOICE_RELAY_DEFAULT_AGENT",
+  projectsRoot: "AGENTIC_VOICE_RELAY_PROJECTS_ROOT",
+  adaptersDir: "AGENTIC_VOICE_RELAY_ADAPTERS",
+  maxOutput: "AGENTIC_VOICE_RELAY_MAX_OUTPUT",
 } as const satisfies Partial<Record<keyof BridgeConfig, string>>;
 
 const envBinaries = {
@@ -103,9 +103,13 @@ function expandHome(path: string) {
   return path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
 }
 
-export function bridgeConfigPath(override = process.env.AGENT_VOICE_RELAY_CONFIG) {
-  const directory = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
-  return resolve(expandHome(override || join(directory, "agent-voice-relay", "config.yaml")));
+// Config, task registry and the copied app live here. AGENTIC_VOICE_RELAY_HOME moves all three.
+export function bridgeHome() {
+  return resolve(expandHome(process.env.AGENTIC_VOICE_RELAY_HOME || join(homedir(), ".agentic-voice-relay")));
+}
+
+export function bridgeConfigPath(override = process.env.AGENTIC_VOICE_RELAY_CONFIG) {
+  return resolve(expandHome(override || join(bridgeHome(), "config.yaml")));
 }
 
 interface ConfigFile {
@@ -185,7 +189,7 @@ let runtimeConfig: RuntimeConfig | undefined;
 export function getBridgeConfig(): RuntimeConfig {
   if (runtimeConfig) return runtimeConfig;
   const path = bridgeConfigPath();
-  const { config } = readBridgeConfig(path, Boolean(process.env.AGENT_VOICE_RELAY_CONFIG));
+  const { config } = readBridgeConfig(path, Boolean(process.env.AGENTIC_VOICE_RELAY_CONFIG));
   const file = resolveConfigPaths(config, dirname(path));
   const env = resolveConfigPaths(configFromEnvironment(process.env), process.cwd());
   runtimeConfig = {
@@ -194,7 +198,7 @@ export function getBridgeConfig(): RuntimeConfig {
     projectsRoot: env.projectsRoot ?? file.projectsRoot ?? join(homedir(), "workspace"),
     adaptersDir: env.adaptersDir ?? file.adaptersDir,
     binaries: { ...file.binaries, ...env.binaries },
-    stateFile: file.stateFile ?? resolve(expandHome(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state")), "agent-voice-relay", "tasks.yaml"),
+    stateFile: file.stateFile ?? join(bridgeHome(), "tasks.yaml"),
     projects: file.projects ?? {},
     instructions: file.instructions,
     instructionsMode: file.instructionsMode ?? "append",

@@ -15,7 +15,7 @@ export function projectDir(project?: string) {
   if (project.startsWith("~/")) return join(homedir(), project.slice(2));
   if (isAbsolute(project)) return project;
   const dir = join(PROJECTS_ROOT, project);
-  if (!existsSync(dir)) throw new Error(`No project folder ${dir}. Pass a full path, or set AGENT_VOICE_RELAY_PROJECTS_ROOT.`);
+  if (!existsSync(dir)) throw new Error(`No project folder ${dir}. Pass a full path, or set AGENTIC_VOICE_RELAY_PROJECTS_ROOT.`);
   return dir;
 }
 
@@ -133,7 +133,7 @@ export async function startInTmux(exec: Exec, { tool, name, dir, command }: Tmux
   const exists = await exec("tmux", ["has-session", "-t", `=${session}`]);
   if (exists.ok) throw new Error(`Session ${session} already exists. Use send, or pick another name.`);
   // tmux sends a single argument through the user's shell. Use a fixed exec wrapper for that case.
-  const argv = command.length === 1 ? ["/bin/sh", "-c", 'exec "$1"', "agent-voice-relay", command[0]] : command;
+  const argv = command.length === 1 ? ["/bin/sh", "-c", 'exec "$1"', "agentic-voice-relay", command[0]] : command;
   const r = await exec("tmux", [
     "new-session", "-d", "-P", "-F", `${TMUX_IDENTITY}\n#{socket_path}`,
     "-s", session, "-x", "200", "-y", "50", "-c", literalTmuxArg(dir), "--", ...argv.map(literalTmuxArg),

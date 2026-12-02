@@ -51,7 +51,7 @@ test("negotiates a supported protocol version", async () => {
 test("keeps the first adapter registration and reports a failed CLI as an error", async () => {
   const directory = mkdtempSync(join(tmpdir(), "ab-review-adapter-"));
   try {
-    const env = { AGENT_VOICE_RELAY_ADAPTERS: directory };
+    const env = { AGENTIC_VOICE_RELAY_ADAPTERS: directory };
     const adapter = (code: number) => `export default {
       name: "review", bin: "node",
       actions: { check: { description: "Check the result", args: () => ["-e", "process.exit(${code})"] } },

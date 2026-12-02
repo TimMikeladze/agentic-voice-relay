@@ -19,7 +19,7 @@ beforeEach(() => {
   writeFileSync(log, "");
   env = {
     ORCA_BIN: executableFixture("fake-orca", directory),
-    AGENT_VOICE_RELAY_TEST_ORCA_LOG: log,
+    AGENTIC_VOICE_RELAY_TEST_ORCA_LOG: log,
     ORCA_ENVIRONMENT: undefined,
     ORCA_PAIRING_CODE: undefined,
   };
@@ -62,7 +62,7 @@ test("fetches the resolved repository before creating the worktree", async () =>
 
   const response = await call("orca_create_worktree", { project, ...branch, fetch_first: true }, {
     ...env,
-    AGENT_VOICE_RELAY_TEST_REPO: checkout,
+    AGENTIC_VOICE_RELAY_TEST_REPO: checkout,
     GIT_DIR: join(upstream, ".git"),
     GIT_WORK_TREE: upstream,
     GIT_COMMON_DIR: join(upstream, ".git"),
@@ -74,7 +74,7 @@ test("fetches the resolved repository before creating the worktree", async () =>
 test("stops before creating a worktree when the fetch fails", async () => {
   execFileSync("git", ["init", "-b", "main", directory], { stdio: "ignore" });
   execFileSync("git", ["-C", directory, "remote", "add", "origin", join(directory, "missing")]);
-  env.AGENT_VOICE_RELAY_TEST_REPO = directory;
+  env.AGENTIC_VOICE_RELAY_TEST_REPO = directory;
   await expectRefusal("orca_create_worktree", { project, ...branch, fetch_first: true }, /fetch.*failed/i);
   expect(invocations().map((args) => args.slice(0, 2))).toEqual([["repo", "list"]]);
 });

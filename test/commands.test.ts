@@ -12,12 +12,12 @@ let env: NodeJS.ProcessEnv;
 function configure(config: object) {
   const path = join(directory, `config-${Math.random().toString(36).slice(2)}.yaml`);
   writeFileSync(path, stringify(config));
-  return { ...env, AGENT_VOICE_RELAY_CONFIG: path };
+  return { ...env, AGENTIC_VOICE_RELAY_CONFIG: path };
 }
 
 beforeAll(() => {
   directory = mkdtempSync(join(tmpdir(), "ab-commands-"));
-  env = { ORCA_BIN: executableFixture("fake-orca", directory), AGENT_VOICE_RELAY_DEFAULT_AGENT: undefined, XDG_STATE_HOME: directory };
+  env = { ORCA_BIN: executableFixture("fake-orca", directory), AGENTIC_VOICE_RELAY_DEFAULT_AGENT: undefined, AGENTIC_VOICE_RELAY_HOME: directory };
 });
 afterAll(() => {
   if (directory) rmSync(directory, { recursive: true, force: true });

@@ -9,7 +9,7 @@ let env: NodeJS.ProcessEnv;
 
 beforeAll(() => {
   directory = mkdtempSync(join(tmpdir(), "ab-orca-"));
-  env = { ORCA_BIN: executableFixture("fake-orca", directory), AGENT_VOICE_RELAY_DEFAULT_AGENT: undefined, XDG_STATE_HOME: directory };
+  env = { ORCA_BIN: executableFixture("fake-orca", directory), AGENTIC_VOICE_RELAY_DEFAULT_AGENT: undefined, AGENTIC_VOICE_RELAY_HOME: directory };
 });
 afterAll(() => {
   if (directory) rmSync(directory, { recursive: true, force: true });
@@ -19,14 +19,14 @@ test("initializes the MCP server with instructions for a per-request agent", asy
   const result = await rpc<{ serverInfo: { name: string }; instructions: string; protocolVersion: string }>(
     "initialize", { protocolVersion: "2025-06-18" }, env,
   );
-  expect(result.serverInfo.name).toBe("agent-voice-relay");
+  expect(result.serverInfo.name).toBe("agentic-voice-relay");
   expect(result.protocolVersion).toBe("2025-06-18");
   expect(result.instructions).toContain("orca_start_task");
   expect(result.instructions).toContain("agent");
 });
 
 test("lists the adapters and publishes the configured Orca agent default", async () => {
-  const { tools } = await listTools({ ...env, AGENT_VOICE_RELAY_DEFAULT_AGENT: "claude" });
+  const { tools } = await listTools({ ...env, AGENTIC_VOICE_RELAY_DEFAULT_AGENT: "claude" });
   const names = tools.map(({ name }) => name);
   expect(names).toEqual(expect.arrayContaining([
     "bridge_adapters", "tasks", "check_in", "orca_status", "claude_start_task", "claude_ask", "codex_start_task",
@@ -41,7 +41,7 @@ test("still loads external .mjs adapters from a custom directory", async () => {
   const adapters = join(directory, "adapters");
   mkdirSync(adapters);
   executableFixture("legacy-adapter", adapters);
-  expect(await call("legacy_ping", {}, { ...env, AGENT_VOICE_RELAY_ADAPTERS: adapters })).toBe("pong");
+  expect(await call("legacy_ping", {}, { ...env, AGENTIC_VOICE_RELAY_ADAPTERS: adapters })).toBe("pong");
 });
 
 test("returns a JSON-RPC parse error for a malformed line", async () => {
@@ -67,7 +67,7 @@ test("uses Orca's installed default and passes the prompt as one argument", asyn
 });
 
 test("an explicit Orca agent overrides configuration for only that request", async () => {
-  const settings = { ...env, AGENT_VOICE_RELAY_DEFAULT_AGENT: "claude" };
+  const settings = { ...env, AGENTIC_VOICE_RELAY_DEFAULT_AGENT: "claude" };
   const params = {
     jsonrpc: "2.0",
     method: "tools/call",

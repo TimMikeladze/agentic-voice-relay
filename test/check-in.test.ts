@@ -16,15 +16,15 @@ const rows = () => taskRegistrySchema.parse(parse(readFileSync(registry, "utf8")
 
 beforeEach(() => {
   directory = realpathSync(mkdtempSync(join(tmpdir(), "ab-check-in-")));
-  registry = join(directory, "agent-voice-relay", "tasks.yaml");
+  registry = join(directory, "tasks.yaml");
   env = {
     ORCA_BIN: executableFixture("fake-orca", directory),
-    XDG_STATE_HOME: directory,
-    AGENT_VOICE_RELAY_TEST_TASKS: "1",
-    AGENT_VOICE_RELAY_DEFAULT_AGENT: undefined,
+    AGENTIC_VOICE_RELAY_HOME: directory,
+    AGENTIC_VOICE_RELAY_TEST_TASKS: "1",
+    AGENTIC_VOICE_RELAY_DEFAULT_AGENT: undefined,
     ORCA_ENVIRONMENT: undefined,
     ORCA_PAIRING_CODE: undefined,
-    AGENT_VOICE_RELAY_TEST_ORCA_LOG: join(directory, "orca.log"),
+    AGENTIC_VOICE_RELAY_TEST_ORCA_LOG: join(directory, "orca.log"),
   };
 });
 afterEach(() => rmSync(directory, { recursive: true, force: true }));
@@ -32,7 +32,7 @@ afterEach(() => rmSync(directory, { recursive: true, force: true }));
 function config(settings: object) {
   const path = join(directory, "config.yaml");
   writeFileSync(path, stringify(settings));
-  env.AGENT_VOICE_RELAY_CONFIG = path;
+  env.AGENTIC_VOICE_RELAY_CONFIG = path;
 }
 
 test("records each Orca start and accepted send and reports observed delivery", async () => {
@@ -44,13 +44,13 @@ test("records each Orca start and accepted send and reports observed delivery", 
     worktreePath: "/worktrees/chattable", session: { transport: "orca", terminal, environment: "local" },
   });
   const send = (text: string, state?: string) => call("orca_send", { worktree, terminal, text, wait_seconds: 3 }, {
-    ...env, AGENT_VOICE_RELAY_TEST_SEND: state,
+    ...env, AGENTIC_VOICE_RELAY_TEST_SEND: state,
   });
   expect(parse(await send("Check lint"))).toMatchObject({ accepted: true, pickedUp: true });
   expect(parse(await send("Check types", "pending"))).toMatchObject({ accepted: true, pickedUp: false });
   expect(parse(await send("Do not record", "refused"))).toMatchObject({ accepted: false, pickedUp: false });
   expect(rows().map(({ prompt }) => prompt)).toEqual([prompt, "Check lint", "Check types"]);
-  const commands: string[][] = readFileSync(env.AGENT_VOICE_RELAY_TEST_ORCA_LOG!, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  const commands: string[][] = readFileSync(env.AGENTIC_VOICE_RELAY_TEST_ORCA_LOG!, "utf8").trim().split("\n").map((line) => JSON.parse(line));
   expect(commands.filter((x) => x[0] === "terminal" && x[1] === "send")).toHaveLength(3);
   expect(commands.some((x) => x.includes("--wait-submit") && x.includes("3"))).toBe(true);
 });
@@ -58,14 +58,14 @@ test("records each Orca start and accepted send and reports observed delivery", 
 test("lists live status and checks in by project, name, or id with cleaned output", async () => {
   await call("orca_start_task", { project: "Chattable", prompt: "Run checks", name: "verify" }, env);
   const [row] = rows();
-  const unread = { ...env, AGENT_VOICE_RELAY_TEST_UNREAD: "1" };
+  const unread = { ...env, AGENTIC_VOICE_RELAY_TEST_UNREAD: "1" };
   expect(parse(await call("tasks", {}, unread))[0]).toMatchObject({
     id: row.id, state: "working", status: "waiting on you", title: "Checking the change",
   });
   expect(await call("orca_status", { project: "Chattable" }, unread)).toContain("waiting on you");
   expect(await call("orca_status", {}, env)).toContain("Specify exactly one");
   expect(await call("orca_status", { project: "shared" }, env)).toContain("Ambiguous project");
-  expect(await call("orca_status", { worktree }, { ...env, AGENT_VOICE_RELAY_TEST_AGENT_STATE: "blocked" })).toContain("waiting on you");
+  expect(await call("orca_status", { worktree }, { ...env, AGENTIC_VOICE_RELAY_TEST_AGENT_STATE: "blocked" })).toContain("waiting on you");
   for (const target of ["chattable", "verify", row.id]) {
     const reply = parse(await call("check_in", { target, lines: 2 }, env));
     expect(reply).toMatchObject({ id: row.id, state: "working", output: ["Ran checks", "All checks passed"] });
@@ -87,30 +87,30 @@ test("a task name selects the latest record in its Orca session", async () => {
 test("prunes gone terminals and preserves entries when Orca is unreachable", async () => {
   await call("orca_start_task", { project: "Chattable", prompt: "Run checks" }, env);
   const [row] = rows();
-  const unavailable = parse(await call("tasks", {}, { ...env, AGENT_VOICE_RELAY_TEST_TERMINAL_LIST_UNAVAILABLE: "1" }));
+  const unavailable = parse(await call("tasks", {}, { ...env, AGENTIC_VOICE_RELAY_TEST_TERMINAL_LIST_UNAVAILABLE: "1" }));
   expect(unavailable[0].id).toBe(row.id);
   expect(rows()).toHaveLength(1);
-  expect(parse(await call("tasks", {}, { ...env, AGENT_VOICE_RELAY_TEST_GONE: "1" }))).toEqual([]);
+  expect(parse(await call("tasks", {}, { ...env, AGENTIC_VOICE_RELAY_TEST_GONE: "1" }))).toEqual([]);
   expect(rows()).toEqual([]);
 });
 
 test.each([false, true])("requires Orca host coverage before pruning a missing task (chat: %s)", async (chat) => {
-  env.AGENT_VOICE_RELAY_TEST_CHAT = chat ? "1" : undefined;
+  env.AGENTIC_VOICE_RELAY_TEST_CHAT = chat ? "1" : undefined;
   await call("orca_launch_agent", { worktree, prompt: "Run checks" }, env);
   const [row] = rows();
-  const gone = { ...env, AGENT_VOICE_RELAY_TEST_GONE: "1" };
-  for (const scope of [{ AGENT_VOICE_RELAY_TEST_OMITTED_HOST: "local" }, { AGENT_VOICE_RELAY_TEST_NO_HOST_SCOPE: "1" }]) {
+  const gone = { ...env, AGENTIC_VOICE_RELAY_TEST_GONE: "1" };
+  for (const scope of [{ AGENTIC_VOICE_RELAY_TEST_OMITTED_HOST: "local" }, { AGENTIC_VOICE_RELAY_TEST_NO_HOST_SCOPE: "1" }]) {
     expect(parse(await call("tasks", {}, { ...gone, ...scope }))[0]).toMatchObject({ id: row.id });
     expect(rows()).toEqual([row]);
   }
-  expect(parse(await call("tasks", {}, { ...gone, AGENT_VOICE_RELAY_TEST_OMITTED_HOST: "ssh:other" }))).toEqual([]);
+  expect(parse(await call("tasks", {}, { ...gone, AGENTIC_VOICE_RELAY_TEST_OMITTED_HOST: "ssh:other" }))).toEqual([]);
   expect(rows()).toEqual([]);
 });
 
 test("does not read or prune a registered terminal reported in a different Orca worktree", async () => {
   await call("orca_launch_agent", { worktree, prompt: "Run checks" }, env);
   const [row] = rows();
-  const checked = await call("check_in", { target: row.id }, { ...env, AGENT_VOICE_RELAY_TEST_WRONG_TERMINAL_WORKTREE: "1" });
+  const checked = await call("check_in", { target: row.id }, { ...env, AGENTIC_VOICE_RELAY_TEST_WRONG_TERMINAL_WORKTREE: "1" });
   expect(checked).toContain("different worktree");
   expect(checked).not.toContain("All checks passed");
   expect(rows()).toEqual([row]);
@@ -122,13 +122,13 @@ test("finds an Orca terminal by project when the registry has no entry", async (
     project: "Chattable", state: "working", title: "Checking the change",
     session: { transport: "orca", terminal }, output: ["First line", "Ran checks", "All checks passed"],
   });
-  const commands: string[][] = readFileSync(env.AGENT_VOICE_RELAY_TEST_ORCA_LOG!, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  const commands: string[][] = readFileSync(env.AGENTIC_VOICE_RELAY_TEST_ORCA_LOG!, "utf8").trim().split("\n").map((line) => JSON.parse(line));
   expect(commands.find((args) => args[1] === "read")).toContain("60");
   expect(existsSync(registry)).toBe(false);
 });
 
 test("checks in on the selected Orca terminal when an untracked project has multiple sessions", async () => {
-  const multiple = { ...env, AGENT_VOICE_RELAY_TEST_SECOND_TERMINAL: "1" };
+  const multiple = { ...env, AGENTIC_VOICE_RELAY_TEST_SECOND_TERMINAL: "1" };
   const choice = "orca-terminal:repo-chattable:term_second";
   expect(await call("check_in", { target: "Chattable" }, multiple)).toContain(choice);
   expect(parse(await call("check_in", { target: choice }, multiple))).toMatchObject({
@@ -140,7 +140,7 @@ test("checks in on the selected Orca terminal when an untracked project has mult
 });
 
 test("finds an existing Orca session in a folder project", async () => {
-  expect(parse(await call("check_in", { target: "Chattable" }, { ...env, AGENT_VOICE_RELAY_TEST_REPO_KIND: "folder" })))
+  expect(parse(await call("check_in", { target: "Chattable" }, { ...env, AGENTIC_VOICE_RELAY_TEST_REPO_KIND: "folder" })))
     .toMatchObject({ project: "Chattable", session: { terminal } });
 });
 
@@ -173,7 +173,7 @@ test("applies the project worktree template to both create and start_task", asyn
   execFileSync("git", ["init", "-b", "main", repo], { stdio: "ignore" });
   execFileSync("git", ["-C", repo, "-c", "user.name=Test", "-c", "user.email=fixture@example.test",
     "commit", "--allow-empty", "-m", "Fixture"], { stdio: "ignore" });
-  env.AGENT_VOICE_RELAY_TEST_REPO = repo;
+  env.AGENTIC_VOICE_RELAY_TEST_REPO = repo;
   config({ projects: { chattable: { worktreeRoot: "./managed/project-wt-<name>", defaultAgent: "claude", launchCommand: "project-launch" } } });
   const create = JSON.parse(await call("orca_create_worktree", { project: "chattable", branch: "feature/plain", base_branch: "main" }, env));
   expect(create.result.worktree.path).toBe(join(directory, "managed", "project-wt-feature-plain"));
@@ -190,7 +190,7 @@ test("applies the project worktree template to both create and start_task", asyn
 
 test("falls back to terminal metadata when agent inventory is unavailable", async () => {
   const reply = parse(await call("check_in", { target: "Chattable" }, {
-    ...env, AGENT_VOICE_RELAY_TEST_AGENT_LIST_UNAVAILABLE: "1",
+    ...env, AGENTIC_VOICE_RELAY_TEST_AGENT_LIST_UNAVAILABLE: "1",
   }));
   expect(reply).toMatchObject({ state: "running", title: "Agent terminal", session: { terminal } });
   expect(existsSync(registry)).toBe(false);
@@ -198,26 +198,26 @@ test("falls back to terminal metadata when agent inventory is unavailable", asyn
 
 test("falls back to the scoped agent handle when terminal inventory is unavailable", async () => {
   const reply = parse(await call("check_in", { target: "Chattable" }, {
-    ...env, AGENT_VOICE_RELAY_TEST_TERMINAL_LIST_UNAVAILABLE: "1",
+    ...env, AGENTIC_VOICE_RELAY_TEST_TERMINAL_LIST_UNAVAILABLE: "1",
   }));
   expect(reply).toMatchObject({ state: "working", title: "Checking the change", session: { terminal } });
 });
 
 test("tracks Orca native chats by their session ID and reads the transcript", async () => {
-  env.AGENT_VOICE_RELAY_TEST_CHAT = "1";
+  env.AGENTIC_VOICE_RELAY_TEST_CHAT = "1";
   await call("orca_launch_agent", { worktree, prompt: "Start a chat" }, env);
   const [row] = rows();
   expect(row.session).toMatchObject({ transport: "orca-chat", sessionId: "chat-session" });
   const checked = parse(await call("check_in", { target: row.id }, env));
   expect(checked.output).toEqual(["The chat is working."]);
-  expect(readFileSync(env.AGENT_VOICE_RELAY_TEST_ORCA_LOG!, "utf8")).toContain("orca_session_id:chat-session");
+  expect(readFileSync(env.AGENTIC_VOICE_RELAY_TEST_ORCA_LOG!, "utf8")).toContain("orca_session_id:chat-session");
 });
 
 test("refuses an Orca transcript returned for a different chat", async () => {
-  env.AGENT_VOICE_RELAY_TEST_CHAT = "1";
+  env.AGENTIC_VOICE_RELAY_TEST_CHAT = "1";
   await call("orca_launch_agent", { worktree, prompt: "Start a chat" }, env);
   const [row] = rows();
-  const checked = await call("check_in", { target: row.id }, { ...env, AGENT_VOICE_RELAY_TEST_WRONG_TRANSCRIPT: "1" });
+  const checked = await call("check_in", { target: row.id }, { ...env, AGENTIC_VOICE_RELAY_TEST_WRONG_TRANSCRIPT: "1" });
   expect(checked).toContain("different chat");
   expect(checked).not.toContain("The chat is working.");
   expect(rows()).toEqual([row]);
@@ -225,7 +225,7 @@ test("refuses an Orca transcript returned for a different chat", async () => {
 
 test("leaves agent selection unresolved when Orca has multiple agents and no default", async () => {
   const reply = await call("orca_start_task", { project: "Chattable", prompt: "Run checks" }, {
-    ...env, AGENT_VOICE_RELAY_TEST_NO_DEFAULT: "1",
+    ...env, AGENTIC_VOICE_RELAY_TEST_NO_DEFAULT: "1",
   });
   expect(reply).toContain("Orca did not report a single default");
   expect(existsSync(registry)).toBe(false);

@@ -15,7 +15,7 @@ beforeEach(() => {
   if (!tmuxAvailable) return;
   directory = mkdtempSync("/tmp/ab-tmux-review-");
   agent = executableFixture("fake-agent", directory);
-  env = { TMUX: undefined, TMUX_PANE: undefined, TMUX_BIN: undefined, TMUX_TMPDIR: directory, XDG_STATE_HOME: directory,
+  env = { TMUX: undefined, TMUX_PANE: undefined, TMUX_BIN: undefined, TMUX_TMPDIR: directory, AGENTIC_VOICE_RELAY_HOME: directory,
     CLAUDE_BIN: agent, CODEX_BIN: agent };
   execFileSync("tmux", ["-f", "/dev/null", "start-server", ";", "set-option", "-s", "exit-empty", "off"], {
     env: { ...process.env, ...env },

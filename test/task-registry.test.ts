@@ -13,7 +13,7 @@ const registryModule = new URL("../dist/task-registry.js", import.meta.url).href
 const input: TaskInput = {
   name: "Fix CI",
   app: "orca",
-  project: "agent-voice-relay",
+  project: "agentic-voice-relay",
   worktreePath: "/tmp/bridge-fix",
   agent: "codex",
   prompt: "Check the test logs.\nKeep the existing fixtures.",

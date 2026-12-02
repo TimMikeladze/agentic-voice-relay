@@ -1,5 +1,5 @@
 {
-  "name": "agent-voice-relay",
+  "name": "agentic-voice-relay",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -27,7 +27,7 @@
     "zod": "4.6.7"
   },
   "bin": {
-    "agent-voice-relay": "dist/cli.js"
+    "agentic-voice-relay": "dist/cli.js"
   },
   "files": [
     "dist",

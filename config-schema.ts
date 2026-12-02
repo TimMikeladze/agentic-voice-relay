@@ -10,7 +10,7 @@ export const schemaPath = fileURLToPath(new URL("../config.schema.json", import.
 export function configJsonSchema() {
   return {
     ...z.toJSONSchema(bridgeConfigSchema, { io: "input", unrepresentable: "any" }),
-    title: "Agent Voice Relay config",
+    title: "Agentic Voice Relay config",
   };
 }
 

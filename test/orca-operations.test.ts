@@ -12,8 +12,8 @@ const terminal = "term_shell";
 const exact = ["--environment", "local", "--terminal", terminal];
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "agent-voice-relay-orca-operations-"));
-  env = { ORCA_BIN: executableFixture("orca-operations", directory), BRIDGE_TEST_OPERATIONS_DIR: directory, XDG_STATE_HOME: directory };
+  directory = mkdtempSync(join(tmpdir(), "agentic-voice-relay-orca-operations-"));
+  env = { ORCA_BIN: executableFixture("orca-operations", directory), BRIDGE_TEST_OPERATIONS_DIR: directory, AGENTIC_VOICE_RELAY_HOME: directory };
 });
 
 afterEach(() => rmSync(directory, { recursive: true, force: true }));
@@ -146,7 +146,7 @@ test("returns a refused send receipt and leaves it out of the task registry", as
   env.BRIDGE_TEST_OPERATIONS_MODE = "refused-send";
   const result = parse(await call("orca_send", { worktree, terminal: "term_agent", text: "Check tests" }, env));
   expect(result).toMatchObject({ accepted: false, pickedUp: false, receipt: { send: { refusedReason: "Terminal is closed" } } });
-  expect(existsSync(join(directory, "agent-voice-relay/tasks.yaml"))).toBe(false);
+  expect(existsSync(join(directory, "tasks.yaml"))).toBe(false);
 });
 
 test.each(["orca_launch_agent", "orca_start_task"])("reports when %s starts an agent with delivery unconfirmed", async (tool) => {
@@ -155,7 +155,7 @@ test.each(["orca_launch_agent", "orca_start_task"])("reports when %s starts an a
   const result = await call(tool, { ...target, prompt: "Check tests", agent: "example-agent" }, env);
   expect(result).toMatch(/agent.*started.*prompt.*unconfirmed/i);
   expect(result).toContain("term_agent");
-  expect(parse(readFileSync(join(directory, "agent-voice-relay/tasks.yaml"), "utf8"))).toMatchObject([
+  expect(parse(readFileSync(join(directory, "tasks.yaml"), "utf8"))).toMatchObject([
     { app: "orca", prompt: "Check tests", session: { transport: "orca", terminal: "term_agent" } },
   ]);
 });

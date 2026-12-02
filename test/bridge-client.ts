@@ -23,10 +23,9 @@ export function exchange<T>(lines: string, env: NodeJS.ProcessEnv = {}): Promise
     const child = execFile("node", [server], {
       env: {
         ...process.env,
-        AGENT_VOICE_RELAY_ADAPTERS: undefined,
-        AGENT_VOICE_RELAY_CONFIG: undefined,
-        XDG_CONFIG_HOME: join(root, "dist", "test", "xdg"),
-        XDG_STATE_HOME: join(root, "dist", "test", "state"),
+        AGENTIC_VOICE_RELAY_ADAPTERS: undefined,
+        AGENTIC_VOICE_RELAY_CONFIG: undefined,
+        AGENTIC_VOICE_RELAY_HOME: join(root, "dist", "test", "home"),
         ...env,
       },
       timeout: 4_000,
