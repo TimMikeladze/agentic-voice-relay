@@ -24,16 +24,82 @@ instructions: |
 
 # Each command becomes a tool. Claude calls it when you say a trigger phrase.
 commands:
+  # Prompt-only commands return their prompt to Claude, which follows it.
   standup:
     description: Summarize every running task.
     triggers: ["standup", "what's everyone doing"]
     prompt: Call tasks, then check_in on anything waiting on me. One sentence per task.
-  fix-lint:
-    description: Start a lint fix in a project.
-    triggers: ["fix lint in <project>"]
+  waiting-on-me:
+    description: Read out what each waiting task is asking.
+    triggers: ["what needs me", "anything waiting on me"]
+    prompt: >-
+      Call tasks. For each task waiting on me, call check_in and tell me in one sentence what it is asking.
+      Don't answer for me.
+
+  # Tool commands start an Orca task with a preset prompt. Say "with codex" to pick the agent.
+  fix-ci:
+    description: Fix the latest failed CI run on main.
+    triggers: ["fix CI in <project>", "CI is red in <project>"]
     params:
       project: Orca project name
+      agent: { description: Agent ID, optional: true }
     tool: orca_start_task
     args:
       project: "{project}"
-      prompt: Run the linter and fix every error in {project}. Commit when clean.
+      agent: "{agent}"
+      fetch_first: true
+      prompt: >-
+        Find the most recent failed GitHub Actions run on main with gh run list and gh run view --log-failed.
+        Fix the cause, run the tests locally and open a pull request.
+  fix-tests:
+    description: Make the test suite pass.
+    triggers: ["fix the tests in <project>"]
+    params:
+      project: Orca project name
+      agent: { description: Agent ID, optional: true }
+    tool: orca_start_task
+    args:
+      project: "{project}"
+      agent: "{agent}"
+      prompt: >-
+        Run the test suite and type-check. Fix every failure in the code, or in the test when the test is wrong.
+        Open a pull request when both pass.
+  fix-bug:
+    description: Reproduce a bug with a failing test, then fix it.
+    triggers: ["there's a bug in <project>: <bug>", "fix bug in <project>"]
+    params:
+      project: Orca project name
+      bug: What goes wrong, in the user's words
+      agent: { description: Agent ID, optional: true }
+    tool: orca_start_task
+    args:
+      project: "{project}"
+      agent: "{agent}"
+      prompt: >-
+        Bug report: {bug}. Reproduce it with a failing test first, then fix it.
+        Open a pull request when the tests pass.
+  update-deps:
+    description: Update dependencies and fix what breaks.
+    triggers: ["update deps in <project>"]
+    params:
+      project: Orca project name
+      agent: { description: Agent ID, optional: true }
+    tool: orca_start_task
+    args:
+      project: "{project}"
+      agent: "{agent}"
+      fetch_first: true
+      prompt: >-
+        Update dependencies to their latest versions. Run the type-check and tests and fix what breaks.
+        Open a pull request that lists anything you held back and why.
+
+  # Read-only question answered by Claude Code in plan mode. Nothing is edited.
+  what-changed:
+    description: Summarize recent work in a project.
+    triggers: ["what changed in <project>"]
+    params:
+      project: Project folder name or path
+    tool: claude_ask
+    args:
+      project: "{project}"
+      prompt: Summarize the last 10 commits and any uncommitted changes in three sentences.

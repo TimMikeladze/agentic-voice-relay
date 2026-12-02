@@ -50,13 +50,48 @@ Edit `~/.agentic-voice-relay/config.yaml`. `AGENTIC_VOICE_RELAY_HOME` moves the 
 
 All settings are optional. The installer adds a `# yaml-language-server: $schema=...` line pointing at [config.schema.json](config.schema.json), which gives autocomplete and type errors in editors that use the YAML language server (VS Code with the Red Hat YAML extension, Zed). `bun run build` regenerates the schema from the zod schema in `config.ts`. The schema can't express cross-field rules, such as undeclared placeholders or unknown command tools; the server reports those at startup.
 
-Paths can start with `~/` or be relative to the YAML file. See [config.example.yaml](config.example.yaml) for a sample with a project-specific launcher and worktree path.
+Paths can start with `~/` or be relative to the YAML file. Every key, with its default:
 
-- `defaultAgent` selects the global Orca agent. Without it, Orca supplies the installed default.
-- `projects` maps an Orca repo name, ID, or path to `defaultAgent`, `launchCommand`, and `worktreeRoot`. A root is a parent directory. Use `<name>` or `{name}` in the path to place the task's slug at a specific location.
-- `projectsRoot` defaults to `~/workspace` for relative tmux project names. `adaptersDir` points at compiled adapters and `binaries` maps executable names to paths.
-- `stateFile` selects the task registry file. `maxOutput` sets the maximum character count for adapter tool output.
-- `instructions` and `commands` customize what Claude Desktop is told. See below.
+```yaml
+# Agent Orca starts for a new task: claude, codex, opencode, ...
+# Default: the agent Orca reports as its own default.
+defaultAgent: claude
+
+# Base folder for plain project names in the Claude Code, Codex and tmux tools.
+projectsRoot: ~/workspace
+
+# Maximum characters of tool output returned to Claude.
+maxOutput: 20000
+
+# Task registry. See "Check in on tasks".
+stateFile: ~/.agentic-voice-relay/tasks.yaml
+
+# Folder of compiled adapters to load next to the built-in ones.
+adaptersDir: ./adapters
+
+# Executable paths. Without one, the bridge searches PATH, Homebrew and your login shell.
+binaries:
+  orca: /usr/local/bin/orca
+  claude: ~/.local/bin/claude
+
+# Per project. Keys are Orca repo names, IDs or paths.
+projects:
+  my-app:
+    defaultAgent: codex
+    # Runs in the new worktree with the prompt as one argument, instead of Orca's launcher
+    launchCommand: my-launcher
+    # Parent directory for new worktrees. <name> or {name} places the task's slug
+    worktreeRoot: ~/workspace/my-app-wt-<name>
+
+# Added to the instructions Claude Desktop receives. See below.
+instructions: |
+  Keep spoken replies to one sentence.
+# append (default) or replace
+instructionsMode: append
+
+# Voice commands. See below.
+commands: {}
+```
 
 A requested agent takes precedence over the project's agent, the global agent, and Orca's default. The configured launcher receives the prompt as one shell argument in its worktree. A request for a different agent uses Orca's native launcher. Existing `AGENTIC_VOICE_RELAY_DEFAULT_AGENT`, `AGENTIC_VOICE_RELAY_PROJECTS_ROOT`, `AGENTIC_VOICE_RELAY_ADAPTERS`, `AGENTIC_VOICE_RELAY_MAX_OUTPUT`, and adapter `*_BIN` environment overrides are supported.
 
@@ -108,6 +143,22 @@ A command keeps its tool's read-only and approval flags. `confirmed` can't be pr
 Config is read at startup. Quit and reopen Claude Desktop after editing it.
 
 The `agentic-voice-relay` skill makes these edits for you. Setup links it for Claude Code. Ask "add a voice command that…".
+
+### Command recipes
+
+[config.example.yaml](config.example.yaml) has these commands. Copy the ones you want into your config.
+
+| Command | Say | What it does |
+|---|---|---|
+| `standup` | "standup" | Calls `tasks` and `check_in`, then reads one sentence per task. |
+| `waiting-on-me` | "what needs me" | Reads out what each waiting task is asking. Claude doesn't answer for you. |
+| `fix-ci` | "fix CI in my-app" | Fetches first, then starts an Orca task that reads the last failed GitHub Actions run on main with `gh`, fixes it and opens a pull request. |
+| `fix-tests` | "fix the tests in my-app" | Starts an Orca task that runs the tests and type-check, fixes failures and opens a pull request. |
+| `fix-bug` | "there's a bug in my-app: the login button does nothing" | Starts an Orca task that writes a failing test for the bug first, then fixes it. |
+| `update-deps` | "update deps in my-app" | Fetches first, then starts an Orca task that updates dependencies, fixes breakage and opens a pull request listing what it held back. |
+| `what-changed` | "what changed in my-app" | Asks Claude Code in plan mode for a three-sentence summary of recent commits and uncommitted changes. Edits nothing. |
+
+The Orca commands take an optional agent, so "fix CI in my-app with codex" starts Codex. `fix-ci` and `fix-tests` expect `gh` to be logged in in the worktree.
 
 ## Use Orca from Claude
 

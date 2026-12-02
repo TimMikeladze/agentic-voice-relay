@@ -91,7 +91,7 @@ test("check-config reports commands or the invalid field", () => {
   const check = (path: string) => spawnSync("node", [join(root, "dist", "cli.js"), "check", path], { encoding: "utf8" });
   const ok = check(join(root, "config.example.yaml"));
   expect(ok.status).toBe(0);
-  expect(ok.stdout).toContain("Commands: standup, fix-lint");
+  expect(ok.stdout).toContain("Commands: standup, waiting-on-me, fix-ci, fix-tests, fix-bug, update-deps, what-changed");
 
   const path = join(directory, "bad.yaml");
   writeFileSync(path, "commands:\n  bad:\n    description: x\n    tool: nope\n");
