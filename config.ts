@@ -8,7 +8,7 @@ const nonblank = z.string().regex(/\S/, "Expected a nonblank string");
 
 export const orcaProjectSchema = z.strictObject({
   defaultAgent: z.string().trim().min(1).optional().describe("Orca agent ID for this project."),
-  launchCommand: nonblank.optional().describe("Launcher run in the worktree with the prompt as one argument."),
+  launchCommand: nonblank.optional().describe("Shell command run in the worktree through your login shell, with the prompt appended as one argument. Functions and aliases from your shell config work."),
   worktreeRoot: nonblank.optional().describe("Parent directory for new worktrees. <name> or {name} places the task slug."),
 });
 

@@ -56,7 +56,7 @@
             "minLength": 1
           },
           "launchCommand": {
-            "description": "Launcher run in the worktree with the prompt as one argument.",
+            "description": "Shell command run in the worktree through your login shell, with the prompt appended as one argument. Functions and aliases from your shell config work.",
             "type": "string",
             "pattern": "\\S"
           },

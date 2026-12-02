@@ -125,6 +125,13 @@ function shellArgument(value: string): string {
   return "'" + value.replace(/'/g, "'\\''") + "'";
 }
 
+// Orca runs this line in the terminal's own shell, so $SHELL expands on the host that runs it, which
+// for a remote worktree isn't this machine. -l and -i match the mode of Orca's own terminals:
+// the shell reads the same startup files, where functions and aliases are defined.
+function launchLine(command: string, prompt: string): string {
+  return `"\${SHELL:-/bin/sh}" -lic ${shellArgument(`${command} "$1"`)} launchCommand ${shellArgument(prompt)}`;
+}
+
 async function launchInWorktree(
   ctx: AdapterContext, target: WorktreeTarget, repo: Repo, name: string, prompt: string, agent: string, command?: string,
 ) {
@@ -132,7 +139,7 @@ async function launchInWorktree(
   if (!path) throw new Error("Orca did not report the worktree path.");
   const scope = [...target.environmentArgs, "--worktree", target.selector];
   const reply = command
-    ? await execOrca(ctx, ["terminal", "create", ...scope, "--keep-open", ...orcaTextFlag("--title", name), ...orcaTextFlag("--command", `${command} ${shellArgument(prompt)}`)])
+    ? await execOrca(ctx, ["terminal", "create", ...scope, "--keep-open", ...orcaTextFlag("--title", name), ...orcaTextFlag("--command", launchLine(command, prompt))])
     : await execOrca(ctx, ["agent", "launch", ...scope, "--agent", agent, ...orcaTextFlag("--prompt", prompt)], { timeoutMs: 120000 });
   const session = receiptSession(reply.result, target.environmentArgs[1] ?? defaultOrcaEnvironment(), target.id);
   if (!session) return `${reply.text.trimEnd()}\n\nOrca did not report a session identity for the task registry. Check the worktree before retrying.`;

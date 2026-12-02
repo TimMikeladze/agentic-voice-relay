@@ -37,4 +37,4 @@ commands:
 
 ## projects
 
-Keys are Orca repo names, IDs or paths. `defaultAgent` is an Orca agent ID such as `claude` or `codex`. `launchCommand` runs in the new worktree with the prompt as one argument. `worktreeRoot` is a parent directory; `<name>` or `{name}` places the task's slug.
+Keys are Orca repo names, IDs or paths. `defaultAgent` is an Orca agent ID such as `claude` or `codex`. `launchCommand` is a shell command run in the worktree as `"$SHELL" -lic '<launchCommand> "$1"'` with the prompt as `$1`. It can be a function or alias from the user's shell config and needs no `zsh -ic` wrapper. It needs a POSIX-style shell, so not fish. `worktreeRoot` is a parent directory; `<name>` or `{name}` places the task's slug.

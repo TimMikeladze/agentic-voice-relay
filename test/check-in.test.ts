@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse, stringify } from "yaml";
@@ -160,13 +160,62 @@ test("uses a project's launcher, preserves the prompt, and honors a different ag
   const prompt = "Run 'checks'; keep $text";
   const custom = JSON.parse(await call("orca_launch_agent", { worktree, prompt, name: "verify" }, env)).echo;
   expect(custom.slice(0, 2)).toEqual(["terminal", "create"]);
-  expect(custom).toContain("project-launch 'Run '\\''checks'\\''; keep $text'");
+  expect(custom).toContain(`"\${SHELL:-/bin/sh}" -lic 'project-launch "$1"' launchCommand 'Run '\\''checks'\\''; keep $text'`);
   const override = JSON.parse(await call("orca_launch_agent", { worktree, prompt, agent: "codex" }, env)).echo;
   expect(override.slice(0, 2)).toEqual(["agent", "launch"]);
   expect(override).toContain("codex");
   expect(override).toContain(prompt);
   expect(rows().map(({ agent }) => agent)).toEqual(["claude", "codex"]);
 });
+
+// Runs the line the bridge hands to Orca the way Orca's terminal would, with startup files in a temporary home.
+async function runLaunchLine(launchCommand: string, prompt: string, shell: string, shellEnv: NodeJS.ProcessEnv) {
+  config({ projects: { chattable: { defaultAgent: "claude", launchCommand } } });
+  const { echo } = JSON.parse(await call("orca_launch_agent", { worktree, prompt }, env));
+  execFileSync(shell, ["-c", echo[echo.indexOf("--command") + 1]], {
+    env: { PATH: process.env.PATH, ...shellEnv }, stdio: "ignore", timeout: 10_000,
+  });
+}
+
+const launchPrompt = "-Run 'checks'; keep $text\nand \"this\" too";
+const installedShell = (name: string) => {
+  try {
+    return execFileSync("/bin/sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim();
+  } catch {
+    return undefined;
+  }
+};
+
+for (const name of ["zsh", "bash"]) {
+  const shell = installedShell(name);
+  test.skipIf(!shell)(`resolves ${name} functions and aliases in a launcher and passes the prompt as one argument`, async () => {
+    const home = join(directory, "home");
+    const received = join(directory, "received");
+    mkdirSync(home);
+    const definitions = `relay_fn() { printf '%s\\n%s' "$#" "$1" > "${received}"; }\nalias relay_alias=relay_fn\n`;
+    if (name === "zsh") {
+      writeFileSync(join(home, ".zshrc"), definitions);
+    } else {
+      writeFileSync(join(home, ".bashrc"), definitions);
+      writeFileSync(join(home, ".bash_profile"), ". ~/.bashrc\n");
+    }
+    // The last launcher is the wrapper a config needed before the bridge ran launchCommand through $SHELL.
+    for (const launchCommand of ["relay_fn", "relay_alias", `${name} -ic 'relay_fn "$1"' relay_fn`]) {
+      rmSync(received, { force: true });
+      await runLaunchLine(launchCommand, launchPrompt, shell!, { SHELL: shell, HOME: home, ZDOTDIR: home });
+      expect(readFileSync(received, "utf8")).toBe(`1\n${launchPrompt}`);
+    }
+  }, 30_000);
+}
+
+test("runs a launcher through /bin/sh when SHELL is unset", async () => {
+  const received = join(directory, "received");
+  const launcher = join(directory, "project-launch");
+  writeFileSync(launcher, `#!/bin/sh\nprintf '%s\\n%s' "$#" "$1" > "${received}"\n`);
+  chmodSync(launcher, 0o755);
+  await runLaunchLine(launcher, launchPrompt, "/bin/sh", { HOME: directory });
+  expect(readFileSync(received, "utf8")).toBe(`1\n${launchPrompt}`);
+}, 30_000);
 
 test("applies the project worktree template to both create and start_task", async () => {
   const repo = join(directory, "checkout");

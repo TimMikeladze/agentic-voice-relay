@@ -13,7 +13,8 @@
 projects:
   my-app:
     defaultAgent: codex
-    # Optional - Runs in the worktree with the prompt as one argument
+    # Optional - Shell command run in the worktree through your login shell, with the prompt
+    # as one argument. Can be a function or alias from your shell config
     launchCommand: my-launcher
     # <name> is replaced with the task's slug
     worktreeRoot: ~/workspace/my-app-wt-<name>

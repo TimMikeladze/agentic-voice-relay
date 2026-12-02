@@ -78,7 +78,8 @@ binaries:
 projects:
   my-app:
     defaultAgent: codex
-    # Runs in the new worktree with the prompt as one argument, instead of Orca's launcher
+    # Shell command run in the worktree with the prompt as one argument, instead of Orca's launcher.
+    # Can be a function or alias from your shell config
     launchCommand: my-launcher
     # Parent directory for new worktrees. <name> or {name} places the task's slug
     worktreeRoot: ~/workspace/my-app-wt-<name>
@@ -93,7 +94,29 @@ instructionsMode: append
 commands: {}
 ```
 
-A requested agent takes precedence over the project's agent, the global agent, and Orca's default. The configured launcher receives the prompt as one shell argument in its worktree. A request for a different agent uses Orca's native launcher. Existing `AGENTIC_VOICE_RELAY_DEFAULT_AGENT`, `AGENTIC_VOICE_RELAY_PROJECTS_ROOT`, `AGENTIC_VOICE_RELAY_ADAPTERS`, `AGENTIC_VOICE_RELAY_MAX_OUTPUT`, and adapter `*_BIN` environment overrides are supported.
+A requested agent takes precedence over the project's agent, the global agent, and Orca's default. A request for a different agent than the project's uses Orca's native launcher instead of `launchCommand`. Existing `AGENTIC_VOICE_RELAY_DEFAULT_AGENT`, `AGENTIC_VOICE_RELAY_PROJECTS_ROOT`, `AGENTIC_VOICE_RELAY_ADAPTERS`, `AGENTIC_VOICE_RELAY_MAX_OUTPUT`, and adapter `*_BIN` environment overrides are supported.
+
+### Launch commands
+
+`launchCommand` is a shell command. Write it the way you'd type it in a terminal, without the prompt:
+
+```yaml
+projects:
+  my-app:
+    launchCommand: my-launcher --model opus
+```
+
+The bridge opens an Orca terminal in the worktree and runs this line in it:
+
+```sh
+"${SHELL:-/bin/sh}" -lic 'my-launcher --model opus "$1"' launchCommand '<prompt>'
+```
+
+`-lic` starts your shell as a login and interactive shell, the same mode as Orca's own terminals, so it reads the same startup files (`~/.zshrc`, `~/.bash_profile`). Functions and aliases defined there resolve. The prompt is appended as the last argument and arrives as one argument, whatever quotes, `$` or newlines it contains.
+
+`$SHELL` is expanded in the terminal, so a worktree on a remote host uses that host's shell. `/bin/sh` is used when `SHELL` is unset. bash only reads `~/.bashrc` here if `~/.bash_profile` sources it.
+
+The line is POSIX shell syntax, so the terminal's shell has to be zsh, bash, ksh or sh. fish isn't supported.
 
 ## Custom instructions and voice commands
 

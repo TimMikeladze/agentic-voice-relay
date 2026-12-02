@@ -10,7 +10,7 @@
 
 - Load typed, runtime-validated YAML from `~/.agentic-voice-relay/config.yaml`, `$AGENTIC_VOICE_RELAY_HOME/config.yaml`, or `AGENTIC_VOICE_RELAY_CONFIG`. Preserve the installer backup and migration from the previous environment settings.
 - Support global `defaultAgent`, `projectsRoot`, `adaptersDir`, `maxOutput`, `binaries`, `stateFile`, and a `projects` mapping with `defaultAgent`, `launchCommand`, and `worktreeRoot` overrides. Expand home and resolve relative filesystem paths from the YAML directory. Look up a project using the explicit Orca repo's ID, path, or name.
-- Select the per-request agent when given, then the project's default, then the bridge's configured default, then Orca's installed default. Report a missing or ambiguous native default. A project launcher runs in its target worktree with the prompt as one argument. An override to another agent uses Orca's native launch.
+- Select the per-request agent when given, then the project's default, then the bridge's configured default, then Orca's installed default. Report a missing or ambiguous native default. A project launcher is a shell command. It runs in its target worktree through the terminal host's login shell, with the prompt as one argument. See [launch command shell](launch-command-shell.md). An override to another agent uses Orca's native launch.
 - Support `instructions` (appended to the built-in MCP instructions, or replacing them with `instructionsMode: replace`) and `commands`, which publish configured prompts or preset tool calls as tools with trigger phrases. See [voice commands](voice-commands.md).
 - Provide an example of the requested setup in a separate YAML file. Runtime code and defaults have no user-specific paths, agents, launchers, or projects.
 
