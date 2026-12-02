@@ -30,6 +30,10 @@ npx agentic-voice-relay            # after an npm release (not published)
 7. Check: start the registered server and count tools; list Orca projects when Orca is configured.
 8. Offer to restart Claude Desktop if it's running. Never without an interactive yes.
 
+## Migrating from agent-bridge
+
+Setup migrates an install from before the rename to agentic-voice-relay. It replaces the `agent-bridge` entry in `claude_desktop_config.json`, copies `~/.config/agent-bridge/config.yaml` and `~/.local/state/agent-bridge/tasks.yaml` into `~/.agentic-voice-relay` when the new files don't exist, and removes the old `agent-bridge` skill link. The old files stay in place.
+
 ## Modes
 
 - Interactive (TTY): prompts as above.

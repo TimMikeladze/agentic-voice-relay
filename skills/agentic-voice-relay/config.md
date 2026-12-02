@@ -16,16 +16,17 @@ commands:
     description: Summarize every running task.
     triggers: ["standup", "what's everyone doing"]
     prompt: Call tasks, then check_in on anything waiting on me. One sentence per task.
-  fix-lint:                       # runs a tool with preset arguments
-    description: Start a lint fix in a project.
-    triggers: ["fix lint in <project>"]
+  look-into:                      # runs a tool with preset arguments
+    description: Start an agent investigating a problem in a project.
+    triggers: ["look into <problem> in <project>"]
     params:
+      problem: The problem, in the user's words
       project: Orca project name
       agent: { description: Agent ID, optional: true }
     tool: orca_start_task
     args:
       project: "{project}"
-      prompt: Run the linter and fix every error in {project}. Commit when clean.
+      prompt: Look into {problem}. Find the cause and write up what you found with a proposed fix. Don't change code yet.
       agent: "{agent}"
 ```
 
