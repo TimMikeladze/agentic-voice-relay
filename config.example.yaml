@@ -24,82 +24,46 @@ instructions: |
 
 # Each command becomes a tool. Claude calls it when you say a trigger phrase.
 commands:
-  # Prompt-only commands return their prompt to Claude, which follows it.
-  standup:
-    description: Summarize every running task.
-    triggers: ["standup", "what's everyone doing"]
-    prompt: Call tasks, then check_in on anything waiting on me. One sentence per task.
-  waiting-on-me:
-    description: Read out what each waiting task is asking.
-    triggers: ["what needs me", "anything waiting on me"]
+  brief-me:
+    description: Spoken briefing across every project with agent work.
+    triggers: ["brief me", "morning briefing", "where are we"]
     prompt: >-
-      Call tasks. For each task waiting on me, call check_in and tell me in one sentence what it is asking.
-      Don't answer for me.
+      Call tasks. For each project in that list, call orca_status, then claude_ask in that project with:
+      "Run gh pr list and gh run list --branch main --limit 1. In one line: PRs waiting for review and whether CI on main is red."
+      Then brief me in under six sentences, most urgent first: tasks waiting on me, red CI, PRs to review, what's still running.
+      Skip anything that is fine.
 
-  # Tool commands start an Orca task with a preset prompt. Say "with codex" to pick the agent.
-  fix-ci:
-    description: Fix the latest failed CI run on main.
-    triggers: ["fix CI in <project>", "CI is red in <project>"]
+  catch-me-up:
+    description: Summarize where one project stands.
+    triggers: ["catch me up on <project>", "what's going on in <project>"]
     params:
-      project: Orca project name
-      agent: { description: Agent ID, optional: true }
-    tool: orca_start_task
-    args:
-      project: "{project}"
-      agent: "{agent}"
-      fetch_first: true
-      prompt: >-
-        Find the most recent failed GitHub Actions run on main with gh run list and gh run view --log-failed.
-        Fix the cause, run the tests locally and open a pull request.
-  fix-tests:
-    description: Make the test suite pass.
-    triggers: ["fix the tests in <project>"]
-    params:
-      project: Orca project name
-      agent: { description: Agent ID, optional: true }
-    tool: orca_start_task
-    args:
-      project: "{project}"
-      agent: "{agent}"
-      prompt: >-
-        Run the test suite and type-check. Fix every failure in the code, or in the test when the test is wrong.
-        Open a pull request when both pass.
-  fix-bug:
-    description: Reproduce a bug with a failing test, then fix it.
-    triggers: ["there's a bug in <project>: <bug>", "fix bug in <project>"]
-    params:
-      project: Orca project name
-      bug: What goes wrong, in the user's words
-      agent: { description: Agent ID, optional: true }
-    tool: orca_start_task
-    args:
-      project: "{project}"
-      agent: "{agent}"
-      prompt: >-
-        Bug report: {bug}. Reproduce it with a failing test first, then fix it.
-        Open a pull request when the tests pass.
-  update-deps:
-    description: Update dependencies and fix what breaks.
-    triggers: ["update deps in <project>"]
-    params:
-      project: Orca project name
-      agent: { description: Agent ID, optional: true }
-    tool: orca_start_task
-    args:
-      project: "{project}"
-      agent: "{agent}"
-      fetch_first: true
-      prompt: >-
-        Update dependencies to their latest versions. Run the type-check and tests and fix what breaks.
-        Open a pull request that lists anything you held back and why.
+      project: Project name
+    prompt: >-
+      Call check_in on {project} for live agent work; if nothing matches, carry on without it.
+      Call claude_ask in {project} with: "Use git log, gh pr list and gh run list --limit 3.
+      In four sentences: what changed in the last few days, what is in flight, and what is blocked or failing."
+      Combine both into a spoken summary under five sentences.
 
-  # Read-only question answered by Claude Code in plan mode. Nothing is edited.
-  what-changed:
-    description: Summarize recent work in a project.
-    triggers: ["what changed in <project>"]
+  build:
+    description: Plan a feature, then build it with one or more agents.
+    triggers: ["build <feature> in <project>"]
     params:
-      project: Project folder name or path
-    tool: claude_ask
-    args:
-      project: "{project}"
-      prompt: Summarize the last 10 commits and any uncommitted changes in three sentences.
+      feature: The feature, in the user's words
+      project: Orca project name
+    prompt: >-
+      Call orca_start_task in {project} (pass agent if I named one, fetch_first true) with this prompt:
+      "Plan {feature}. Write a short spec in docs/: what we're building, the approach, and the pieces,
+      marking which pieces can be built independently. Commit it, push the branch and open a draft pull request.
+      Then build it. If the pieces are independent and large, stop after the spec and say so."
+      Tell me in one sentence that planning started.
+      Later, when check_in shows the agent stopped after the spec, read me the pieces and ask whether to build them in parallel.
+      On yes, call orca_start_task once per piece with base_branch set to the spec's branch and the prompt
+      "Implement <piece> from the spec in docs/. Open a pull request against <spec branch>."
+
+  wrap-up:
+    description: Close out finished agent work.
+    triggers: ["wrap up", "wrap it up", "end of day"]
+    prompt: >-
+      Call tasks. For each task that finished or sits idle, call check_in and tell me in one sentence what it did,
+      with the pull request link if it opened one. Then ask which of those sessions to stop and stop only the ones I approve.
+      Finish with what is still running or waiting on me, one line each.

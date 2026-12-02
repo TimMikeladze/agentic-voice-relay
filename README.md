@@ -146,19 +146,16 @@ The `agentic-voice-relay` skill makes these edits for you. Setup links it for Cl
 
 ### Command recipes
 
-[config.example.yaml](config.example.yaml) has these commands. Copy the ones you want into your config.
+[config.example.yaml](config.example.yaml) has these commands. Copy the ones you want into your config. Each one returns a plan that Claude carries out with the bridge's tools, so you can say it and walk away.
 
-| Command | Say | What it does |
-|---|---|---|
-| `standup` | "standup" | Calls `tasks` and `check_in`, then reads one sentence per task. |
-| `waiting-on-me` | "what needs me" | Reads out what each waiting task is asking. Claude doesn't answer for you. |
-| `fix-ci` | "fix CI in my-app" | Fetches first, then starts an Orca task that reads the last failed GitHub Actions run on main with `gh`, fixes it and opens a pull request. |
-| `fix-tests` | "fix the tests in my-app" | Starts an Orca task that runs the tests and type-check, fixes failures and opens a pull request. |
-| `fix-bug` | "there's a bug in my-app: the login button does nothing" | Starts an Orca task that writes a failing test for the bug first, then fixes it. |
-| `update-deps` | "update deps in my-app" | Fetches first, then starts an Orca task that updates dependencies, fixes breakage and opens a pull request listing what it held back. |
-| `what-changed` | "what changed in my-app" | Asks Claude Code in plan mode for a three-sentence summary of recent commits and uncommitted changes. Edits nothing. |
+| Say | What Claude does |
+|---|---|
+| "brief me" | For every project with a voice task: `orca_status`, plus `claude_ask` running `gh pr list` and `gh run list`. Then a spoken briefing under six sentences, most urgent first: tasks waiting on you, red CI on main, PRs to review, what's still running. |
+| "catch me up on my-app" | `check_in` on the project's agents and a `claude_ask` over git log, open PRs and recent CI runs, combined into five sentences or fewer. |
+| "build dark mode in my-app" | Starts an Orca task that writes a spec in `docs/`, opens a draft PR and builds it. When the pieces are large and independent the agent stops after the spec. Claude then reads you the pieces and, on your yes, starts one Orca task per piece based on the spec branch. Say "with codex" to pick the agent. |
+| "wrap up" | One sentence per finished or idle task with its PR link, then asks which sessions to stop. Stopping still needs your approval per session. Ends with what's running or waiting on you. |
 
-The Orca commands take an optional agent, so "fix CI in my-app with codex" starts Codex. `fix-ci` and `fix-tests` expect `gh` to be logged in in the worktree.
+"brief me" and "catch me up" need `gh` logged in. `claude_ask` runs Claude Code in plan mode, which can run `gh` and `git` but edits nothing.
 
 ## Use Orca from Claude
 
