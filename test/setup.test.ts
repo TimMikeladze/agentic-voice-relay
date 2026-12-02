@@ -79,8 +79,10 @@ test("migrates an agent-bridge install: Desktop entry, config, task registry and
 
     const servers = JSON.parse(readFileSync(desktopConfig(home), "utf8")).mcpServers;
     expect(Object.keys(servers).sort()).toEqual(["agentic-voice-relay", "other"]);
-    // The old entry pointed at an explicit config path, so setup keeps using it.
-    expect(servers["agentic-voice-relay"].env).toEqual({ AGENTIC_VOICE_RELAY_CONFIG: oldConfig });
+    // The old entry pointed at the old default path, so setup moves it to the new default.
+    const newConfig = join(home, ".agentic-voice-relay", "config.yaml");
+    expect(servers["agentic-voice-relay"].env).toEqual({ AGENTIC_VOICE_RELAY_CONFIG: newConfig });
+    expect(readFileSync(newConfig, "utf8")).toContain("projectsRoot: ~/code");
     expect(readFileSync(join(home, ".agentic-voice-relay", "tasks.yaml"), "utf8")).toBe("tasks: []\n");
     expect(existsSync(join(home, ".claude", "skills", "agent-bridge"))).toBe(false);
     expect(lstatSync(join(home, ".claude", "skills", "agentic-voice-relay")).isSymbolicLink()).toBe(true);

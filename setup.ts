@@ -253,11 +253,12 @@ async function writeBridgeConfig(path: string, existingEnv: NodeJS.ProcessEnv, s
 
 // ---------- migration from agent-bridge ----------
 // Copies the old default config and task registry to the new paths. The old files stay in place.
+const legacyConfigPath = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), legacyName, "config.yaml");
+
 function migrateLegacyFiles(yamlPath: string) {
-  const configHome = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
   const stateHome = process.env.XDG_STATE_HOME || join(homedir(), ".local", "state");
   const pairs = [
-    [join(configHome, legacyName, "config.yaml"), yamlPath],
+    [legacyConfigPath(), yamlPath],
     [join(stateHome, legacyName, "tasks.yaml"), join(bridgeHome(), "tasks.yaml")],
   ];
   for (const [from, to] of pairs) {
@@ -353,7 +354,9 @@ export async function setup(options: SetupOptions) {
     const desktopPath = desktopConfigPath();
     const desktop = readDesktopConfig(desktopPath);
     const env = { ...desktop.existing?.env };
-    const yamlPath = bridgeConfigPath(process.env.AGENTIC_VOICE_RELAY_CONFIG || env.AGENTIC_VOICE_RELAY_CONFIG || env.AGENT_BRIDGE_CONFIG);
+    // A registration that points at the old default config path moves to the new default.
+    const registered = [env.AGENTIC_VOICE_RELAY_CONFIG, env.AGENT_BRIDGE_CONFIG].find((path) => path && resolve(path) !== legacyConfigPath());
+    const yamlPath = bridgeConfigPath(process.env.AGENTIC_VOICE_RELAY_CONFIG || registered);
     migrateLegacyFiles(yamlPath);
     readBridgeConfig(yamlPath);
 
